@@ -692,6 +692,16 @@ export const reconcileOrphanBankItems = (reports, rows) => {
     const ymd = parseYmd(r.date);
     if (ymd && ymd.length >= 7) availableBankMonths.add(ymd.substring(0, 7));
     if (r.linkedTo?.date && r.linkedTo.date.length >= 7) availableBankMonths.add(r.linkedTo.date.substring(0, 7));
+    if (Array.isArray(r.linkedTo?.dates)) {
+      r.linkedTo.dates.forEach(d => {
+        if (d && d.length >= 7) availableBankMonths.add(d.substring(0, 7));
+      });
+    }
+    if (Array.isArray(r.linkedTo?.items)) {
+      r.linkedTo.items.forEach(it => {
+        if (it?.date && it.date.length >= 7) availableBankMonths.add(it.date.substring(0, 7));
+      });
+    }
     if (Array.isArray(r.inputBaruAllocations)) {
       r.inputBaruAllocations.forEach(a => {
         if (a?.date && a.date.length >= 7) availableBankMonths.add(a.date.substring(0, 7));
@@ -4033,16 +4043,25 @@ export default function App() {
                       }
                     }}
                     onLinkRekon={async (bankRow, targetDate, targetType, targetGroupInfo) => {
-                      if (isMonthClosed(targetDate) || isMonthClosed(bankRow?.date)) {
+                      const rawTargets = (targetGroupInfo && Array.isArray(targetGroupInfo.multiTargets) && targetGroupInfo.multiTargets.length > 0)
+                        ? targetGroupInfo.multiTargets
+                        : [{ date: targetDate, type: targetType, ...targetGroupInfo }];
+
+                      const targets = rawTargets.filter(t => t && t.date && t.type && Array.isArray(t.itemIndices));
+                      if (targets.length === 0) return;
+
+                      if (isMonthClosed(bankRow?.date) || targets.some(t => isMonthClosed(t.date))) {
                         alert('Periode tanggal ini telah TUTUP BUKU. Tidak dapat memasangkan mutasi ke periode yang terkunci.');
                         return;
                       }
+
                       const bankAmount = Number(bankRow?.amount || 0);
-                      const groupNominal = Number(targetGroupInfo?.nominal || 0);
-                      if (bankAmount !== groupNominal) {
-                        alert(`Pemasangan Ditolak!\nNominal mutasi bank (Rp ${formatRp(bankAmount)}) tidak sesuai dengan nominal dashboard (Rp ${formatRp(groupNominal)}).\nNominal harus sama persis.`);
+                      const totalTargetNominal = targets.reduce((sum, t) => sum + Number(t.nominal || 0), 0);
+                      if (bankAmount !== totalTargetNominal) {
+                        alert(`Pemasangan Ditolak!\nNominal mutasi bank (Rp ${formatRp(bankAmount)}) tidak sesuai dengan total nominal dashboard (Rp ${formatRp(totalTargetNominal)}).\nNominal harus sama persis.`);
                         return;
                       }
+
                       try {
                         const baseBankRows = ensureBankRowIds(stateRef.current.bankRows);
                         const targetIndex = baseBankRows.findIndex(r =>
@@ -4053,48 +4072,65 @@ export default function App() {
                           ? baseBankRows[targetIndex].id
                           : (bankRow.id || `bank_${Date.now()}`);
 
-                        // 1. Construct new reports
+                        // 1. Update seluruh target pos pada laporan masing-masing tanggal secara sekuensial
                         const baseReports = stateRef.current.allReports;
                         const newReports = { ...baseReports };
-                        const dayData = { ...(newReports[targetDate] || {}) };
-                        const typeData = { ...(dayData[targetType] || { formData: {}, activeItems: [] }) };
-                        const safeActiveItems = Array.isArray(typeData.activeItems) ? typeData.activeItems : [];
-                        const newActiveItems = [...safeActiveItems];
+                        let linkedProofUrl = '';
 
-                        targetGroupInfo.itemIndices.forEach(idx => {
-                          if (newActiveItems[idx]) {
-                            const it = newActiveItems[idx];
-                            const existingRowIds = Array.isArray(it.bankMatchRowIds) ? it.bankMatchRowIds : (it.bankMatchRowId ? [it.bankMatchRowId] : []);
-                            const updatedRowIds = existingRowIds.includes(effectiveRowId) ? existingRowIds : [...existingRowIds, effectiveRowId];
-                            newActiveItems[idx] = {
-                              ...it,
-                              bankMatched: true,
-                              bankMatchDate: bankRow.date,
-                              bankMatchRowId: effectiveRowId,
-                              bankMatchRowIds: updatedRowIds,
-                              originBankAllocAmount: groupNominal
-                            };
-                          }
+                        targets.forEach((t) => {
+                          const dayData = { ...(newReports[t.date] || {}) };
+                          const typeData = { ...(dayData[t.type] || { formData: {}, activeItems: [] }) };
+                          const safeActiveItems = Array.isArray(typeData.activeItems) ? typeData.activeItems : [];
+                          const newActiveItems = [...safeActiveItems];
+                          const tNominal = Number(t.nominal || 0);
+
+                          t.itemIndices.forEach((idx) => {
+                            if (newActiveItems[idx]) {
+                              const it = newActiveItems[idx];
+                              const existingRowIds = Array.isArray(it.bankMatchRowIds) ? it.bankMatchRowIds : (it.bankMatchRowId ? [it.bankMatchRowId] : []);
+                              const updatedRowIds = existingRowIds.includes(effectiveRowId) ? existingRowIds : [...existingRowIds, effectiveRowId];
+                              newActiveItems[idx] = {
+                                ...it,
+                                bankMatched: true,
+                                bankMatchDate: bankRow.date,
+                                bankMatchRowId: effectiveRowId,
+                                bankMatchRowIds: updatedRowIds,
+                                originBankAllocAmount: tNominal
+                              };
+
+                              let itemKey = `${it.catId}_${it.itemId || it.id}`;
+                              if (it.itemDate) itemKey += `_date_${it.itemDate}`;
+                              if (it.itemNote) {
+                                let h = 0; for (let j = 0; j < it.itemNote.length; j++) { h = ((h << 5) - h) + it.itemNote.charCodeAt(j); h = h & h; }
+                                itemKey += `_note_${Math.abs(h)}`;
+                              }
+                              const u = it.proofUrl || typeData.formData?.[itemKey + '_buktiUrl'];
+                              if (u && !linkedProofUrl) linkedProofUrl = u;
+                            }
+                          });
+
+                          dayData[t.type] = { ...typeData, activeItems: newActiveItems };
+                          newReports[t.date] = dayData;
                         });
-
-                        dayData[targetType] = { ...typeData, activeItems: newActiveItems };
-                        newReports[targetDate] = dayData;
 
                         // 2. Construct new bank rows
-                        let linkedProofUrl = '';
-                        targetGroupInfo.itemIndices.forEach(idx => {
-                          if (newActiveItems[idx]) {
-                            const it = newActiveItems[idx];
-                            let itemKey = `${it.catId}_${it.itemId || it.id}`;
-                            if (it.itemDate) itemKey += `_date_${it.itemDate}`;
-                            if (it.itemNote) {
-                              let h = 0; for (let j = 0; j < it.itemNote.length; j++) { h = ((h << 5) - h) + it.itemNote.charCodeAt(j); h = h & h; }
-                              itemKey += `_note_${Math.abs(h)}`;
-                            }
-                            const u = it.proofUrl || typeData.formData?.[itemKey + '_buktiUrl'];
-                            if (u) linkedProofUrl = u;
-                          }
-                        });
+                        const distinctDates = [...new Set(targets.map(t => t.date))];
+                        const primaryDate = targets[0].date;
+                        const combinedGroupName = targets.length === 1
+                          ? targets[0].name
+                          : targets.map(t => t.name).join(', ');
+                        const linkedItemsMeta = targets.length > 1
+                          ? targets.map(t => ({
+                              date: t.date,
+                              type: t.type,
+                              catId: t.catId || '',
+                              name: t.name,
+                              nominal: Number(t.nominal || 0),
+                              isSusulan: Boolean(t.isSusulan),
+                              validDate: t.validDate || '',
+                              note: t.note || ''
+                            }))
+                          : null;
 
                         const newBankRows = baseBankRows.map((r, idx) => {
                           const isTarget = (targetIndex >= 0 && idx === targetIndex) ||
@@ -4106,7 +4142,13 @@ export default function App() {
                               ...r,
                               id: r.id || effectiveRowId,
                               status: 'linked',
-                              linkedTo: { date: targetDate, groupName: targetGroupInfo.name, proofUrl: linkedProofUrl || r.proofUrl || '' },
+                              linkedTo: {
+                                date: primaryDate,
+                                ...(distinctDates.length > 1 ? { dates: distinctDates } : {}),
+                                groupName: combinedGroupName,
+                                ...(linkedItemsMeta ? { items: linkedItemsMeta } : {}),
+                                proofUrl: linkedProofUrl || r.proofUrl || ''
+                              },
                               proofUrl: linkedProofUrl || r.proofUrl || ''
                             };
                           }
@@ -4119,7 +4161,11 @@ export default function App() {
 
                         saveToFirebaseDirectly(newReports, newBankRows);
 
-                        showToast(`Berhasil memasangkan mutasi dengan pendapatan tanggal ${targetDate}!`);
+                        if (targets.length > 1) {
+                          showToast(`Berhasil memasangkan mutasi gabungan (${targets.length} kategori: ${distinctDates.join(', ')})!`);
+                        } else {
+                          showToast(`Berhasil memasangkan mutasi dengan pendapatan tanggal ${primaryDate}!`);
+                        }
                       } catch (err) {
                         console.error("Error in onLinkRekon:", err);
                         alert("Gagal memasangkan data: " + err.message);
@@ -4149,6 +4195,8 @@ export default function App() {
                       if (
                         isMonthClosed(bankRow?.date) ||
                         (bankRow?.linkedTo?.date && isMonthClosed(bankRow.linkedTo.date)) ||
+                        (Array.isArray(bankRow?.linkedTo?.dates) && bankRow.linkedTo.dates.some(d => isMonthClosed(d))) ||
+                        (Array.isArray(bankRow?.linkedTo?.items) && bankRow.linkedTo.items.some(it => isMonthClosed(it.date))) ||
                         (Array.isArray(bankRow?.inputBaruAllocations) && bankRow.inputBaruAllocations.some(a => isMonthClosed(a.date)))
                       ) {
                         alert('Periode tanggal ini telah TUTUP BUKU. Status pasangan mutasi bank tidak dapat dibatalkan atau dilepas.');
@@ -4384,7 +4432,12 @@ export default function App() {
                       ));
 
                       if (matchedBankRow) {
-                        if (isMonthClosed(matchedBankRow.date) || (matchedBankRow.linkedTo?.date && isMonthClosed(matchedBankRow.linkedTo.date))) {
+                        if (
+                          isMonthClosed(matchedBankRow.date) ||
+                          (matchedBankRow.linkedTo?.date && isMonthClosed(matchedBankRow.linkedTo.date)) ||
+                          (Array.isArray(matchedBankRow.linkedTo?.dates) && matchedBankRow.linkedTo.dates.some(d => isMonthClosed(d))) ||
+                          (Array.isArray(matchedBankRow.linkedTo?.items) && matchedBankRow.linkedTo.items.some(it => isMonthClosed(it.date)))
+                        ) {
                           alert('Periode tanggal mutasi terkait telah TUTUP BUKU. Status pasangan bukti transfer tidak dapat dibatalkan atau dilepas.');
                           return;
                         }

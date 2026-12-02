@@ -462,6 +462,18 @@ export default function RekonBankTab({
   const [linkModalFilterDate, setLinkModalFilterDate] = useState('Semua');
   const [linkModalCalendarMonth, setLinkModalCalendarMonth] = useState(() => new Date());
   const [isLinkCalendarCollapsed, setIsLinkCalendarCollapsed] = useState(false);
+  const [isMultiLinkMode, setIsMultiLinkMode] = useState(false);
+  const [multiSelectedTargets, setMultiSelectedTargets] = useState([]);
+
+  const isRowClosed = (r) => {
+    if (typeof isMonthClosed !== 'function' || !r) return false;
+    if (isMonthClosed(r.date)) return true;
+    if (r.linkedTo?.date && isMonthClosed(r.linkedTo.date)) return true;
+    if (Array.isArray(r.linkedTo?.dates) && r.linkedTo.dates.some(d => isMonthClosed(d))) return true;
+    if (Array.isArray(r.linkedTo?.items) && r.linkedTo.items.some(it => isMonthClosed(it.date))) return true;
+    if (Array.isArray(r.inputBaruAllocations) && r.inputBaruAllocations.some(a => isMonthClosed(a.date))) return true;
+    return false;
+  };
 
   const fetchApiFasilitas = async () => {
     if (!apiDate) {
@@ -626,12 +638,7 @@ export default function RekonBankTab({
   // ==============================================================
   const handleDeleteSingleRow = (rowToDelete) => {
     if (!rowToDelete) return;
-    const isRowLocked = typeof isMonthClosed === 'function' && (
-      isMonthClosed(rowToDelete?.date) ||
-      (rowToDelete.linkedTo?.date && isMonthClosed(rowToDelete.linkedTo.date)) ||
-      (Array.isArray(rowToDelete.inputBaruAllocations) && rowToDelete.inputBaruAllocations.some(a => isMonthClosed(a.date)))
-    );
-    if (isRowLocked) {
+    if (isRowClosed(rowToDelete)) {
       alert("Periode tanggal mutasi ini telah TUTUP BUKU. Baris mutasi tidak dapat dihapus.");
       return;
     }
@@ -659,12 +666,7 @@ export default function RekonBankTab({
       return;
     }
 
-    const hasClosedPair = matchingRows.some(r => 
-      typeof isMonthClosed === 'function' && (
-        (r.linkedTo?.date && isMonthClosed(r.linkedTo.date)) ||
-        (Array.isArray(r.inputBaruAllocations) && r.inputBaruAllocations.some(a => isMonthClosed(a.date)))
-      )
-    );
+    const hasClosedPair = matchingRows.some(r => isRowClosed(r));
     if (hasClosedPair) {
       alert(`Sebagian mutasi pada tanggal ${targetDateStr} terhubung ke laporan pada periode TUTUP BUKU. Penghapusan dibatalkan.`);
       return;
@@ -729,12 +731,7 @@ export default function RekonBankTab({
   };
 
   const openSplitModal = (row) => {
-    const isRowLocked = typeof isMonthClosed === 'function' && (
-      isMonthClosed(row?.date) ||
-      (row?.linkedTo?.date && isMonthClosed(row.linkedTo.date)) ||
-      (Array.isArray(row?.inputBaruAllocations) && row.inputBaruAllocations.some(a => isMonthClosed(a.date)))
-    );
-    if (isRowLocked) {
+    if (isRowClosed(row)) {
       alert("Periode tanggal mutasi ini telah TUTUP BUKU (Terkunci). Alokasi mutasi tidak dapat diubah.");
       return;
     }
@@ -867,10 +864,13 @@ export default function RekonBankTab({
                   typeGroups[groupKey] = {
                     date,
                     type,
+                    catId: item.catId || '',
                     groupKey,
                     name: groupName,
                     nominal: 0,
                     itemIndices: [],
+                    isSusulan: type === 'utama' && Boolean(item.isSusulan),
+                    validDate: item.validDate || '',
                     note: item.itemNote || ''
                   };
                 }
@@ -912,6 +912,23 @@ export default function RekonBankTab({
     };
   }, [linkModal.bankRow]);
 
+  const getCandidateUid = (it) => `${it?.date || ''}__${it?.type || ''}__${it?.groupKey || ''}`;
+
+  const multiSelectedTotal = useMemo(() => {
+    return multiSelectedTargets.reduce((sum, it) => sum + (Number(it?.nominal) || 0), 0);
+  }, [multiSelectedTargets]);
+
+  const multiRemainingNeeded = useMemo(() => {
+    const bankAmount = Number(linkModal.bankRow?.amount || 0);
+    return Math.max(0, bankAmount - multiSelectedTotal);
+  }, [linkModal.bankRow, multiSelectedTotal]);
+
+  const exactRemainingCandidates = useMemo(() => {
+    if (!isMultiLinkMode || multiRemainingNeeded <= 0) return [];
+    const selectedSet = new Set(multiSelectedTargets.map(getCandidateUid));
+    return unlinkedItems.filter(it => !selectedSet.has(getCandidateUid(it)) && Number(it.nominal || 0) === multiRemainingNeeded);
+  }, [isMultiLinkMode, multiRemainingNeeded, unlinkedItems, multiSelectedTargets]);
+
   // Kalender matriks bulan aktif di linkModal
   const linkModalCalendar = useMemo(() => {
     const year = linkModalCalendarMonth.getFullYear();
@@ -919,6 +936,7 @@ export default function RekonBankTab({
     const daysInMonth = new Date(year, month + 1, 0).getDate();
     const firstDayIndex = new Date(year, month, 1).getDay(); // 0 = Minggu
     const blanks = Array.from({ length: firstDayIndex }, (_, i) => i);
+    const selectedSet = new Set(multiSelectedTargets.map(getCandidateUid));
     
     // Index unlinkedItems berdasarkan tanggal
     const itemsByDate = {};
@@ -931,12 +949,16 @@ export default function RekonBankTab({
       itemsByDate[item.date].items.push(item);
     });
 
+    const bankAmount = Number(linkModal.bankRow?.amount || 0);
+    const targetToHighlight = (isMultiLinkMode && multiRemainingNeeded > 0) ? multiRemainingNeeded : bankAmount;
+
     const days = Array.from({ length: daysInMonth }, (_, i) => {
       const dNum = i + 1;
       const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(dNum).padStart(2, '0')}`;
       const data = itemsByDate[dateStr] || null;
-      const bankAmount = Number(linkModal.bankRow?.amount || 0);
-      const hasExactMatch = data ? data.items.some(it => Number(it.nominal || 0) === bankAmount) : false;
+      const hasExactMatch = data
+        ? data.items.some(it => !(isMultiLinkMode && selectedSet.has(getCandidateUid(it))) && Number(it.nominal || 0) === targetToHighlight)
+        : false;
       const isDateClosed = typeof isMonthClosed === 'function' && isMonthClosed(dateStr);
       return {
         day: dNum,
@@ -953,7 +975,7 @@ export default function RekonBankTab({
     });
 
     return { blanks, days, itemsByDate, year, month };
-  }, [linkModalCalendarMonth, unlinkedItems, linkBankDates, linkModal.bankRow, isMonthClosed]);
+  }, [linkModalCalendarMonth, unlinkedItems, linkBankDates, linkModal.bankRow, isMonthClosed, isMultiLinkMode, multiRemainingNeeded, multiSelectedTargets]);
 
   const prevLinkMonth = () => {
     setLinkModalCalendarMonth(prev => new Date(prev.getFullYear(), prev.getMonth() - 1, 1));
@@ -973,25 +995,28 @@ export default function RekonBankTab({
     }
   };
 
-  // Daftar item kandidat yang disortir (yang nominalnya cocok diutamakan paling atas)
+  // Daftar item kandidat yang disortir (yang nominalnya cocok / sesuai sisa diutamakan paling atas)
   const candidateItems = useMemo(() => {
     const list = unlinkedItems.filter(item => linkModalFilterDate === 'Semua' || item.date === linkModalFilterDate);
     const bankAmount = Number(linkModal.bankRow?.amount || 0);
+    const selectedSet = new Set(multiSelectedTargets.map(getCandidateUid));
+    const targetAmt = (isMultiLinkMode && multiRemainingNeeded > 0) ? multiRemainingNeeded : bankAmount;
+
     return [...list].sort((a, b) => {
-      const aMatch = Number(a.nominal || 0) === bankAmount ? 1 : 0;
-      const bMatch = Number(b.nominal || 0) === bankAmount ? 1 : 0;
+      if (isMultiLinkMode) {
+        const aSel = selectedSet.has(getCandidateUid(a)) ? 1 : 0;
+        const bSel = selectedSet.has(getCandidateUid(b)) ? 1 : 0;
+        if (aSel !== bSel) return bSel - aSel;
+      }
+      const aMatch = Number(a.nominal || 0) === targetAmt ? 1 : 0;
+      const bMatch = Number(b.nominal || 0) === targetAmt ? 1 : 0;
       if (aMatch !== bMatch) return bMatch - aMatch;
       return Number(b.nominal || 0) - Number(a.nominal || 0);
     });
-  }, [unlinkedItems, linkModalFilterDate, linkModal.bankRow]);
+  }, [unlinkedItems, linkModalFilterDate, linkModal.bankRow, isMultiLinkMode, multiRemainingNeeded, multiSelectedTargets]);
 
   const openLinkModal = (row) => {
-    const isRowLocked = typeof isMonthClosed === 'function' && (
-      isMonthClosed(row?.date) ||
-      (row?.linkedTo?.date && isMonthClosed(row.linkedTo.date)) ||
-      (Array.isArray(row?.inputBaruAllocations) && row.inputBaruAllocations.some(a => isMonthClosed(a.date)))
-    );
-    if (isRowLocked) {
+    if (isRowClosed(row)) {
       alert("Periode tanggal mutasi ini telah TUTUP BUKU (Terkunci). Mutasi tidak dapat dipasangkan.");
       return;
     }
@@ -1042,7 +1067,57 @@ export default function RekonBankTab({
     setLinkModalCalendarMonth(targetMonth);
     setLinkModalFilterDate(initialFilterDate);
     setIsLinkCalendarCollapsed(false);
+    setIsMultiLinkMode(false);
+    setMultiSelectedTargets([]);
     setLinkModal({ isOpen: true, bankRow: row });
+  };
+
+  const toggleMultiTarget = (item) => {
+    if (!linkModal.bankRow || !item) return;
+    if (typeof isMonthClosed === 'function' && isMonthClosed(item.date)) {
+      alert("Periode tanggal ini telah TUTUP BUKU.");
+      return;
+    }
+    const uid = getCandidateUid(item);
+    const exists = multiSelectedTargets.some(t => getCandidateUid(t) === uid);
+    if (exists) {
+      setMultiSelectedTargets(prev => prev.filter(t => getCandidateUid(t) !== uid));
+      return;
+    }
+    const bankAmount = Number(linkModal.bankRow.amount || 0);
+    const itemAmt = Number(item.nominal || 0);
+    if (multiSelectedTotal + itemAmt > bankAmount) {
+      alert(`Total pilihan melebihi nominal mutasi bank (Rp ${formatRp(bankAmount)}).`);
+      return;
+    }
+    setMultiSelectedTargets(prev => [...prev, item]);
+  };
+
+  const handleConfirmMultiLink = () => {
+    if (!linkModal.bankRow || multiSelectedTargets.length === 0) return;
+    if (typeof isMonthClosed === 'function' && (isMonthClosed(linkModal.bankRow?.date) || multiSelectedTargets.some(t => isMonthClosed(t.date)))) {
+      alert("Periode tanggal ini telah TUTUP BUKU. Tidak dapat memasangkan ke periode yang terkunci.");
+      return;
+    }
+    const bankAmount = Number(linkModal.bankRow.amount || 0);
+    if (bankAmount !== multiSelectedTotal) {
+      alert(`Pemasangan Gabungan Ditolak!\n\nTotal gabungan terpilih (Rp ${formatRp(multiSelectedTotal)}) BELUM SAMA dengan nominal mutasi bank (Rp ${formatRp(bankAmount)}).\n\nTotal gabungan harus sama persis.`);
+      return;
+    }
+    if (onLinkRekon) {
+      onLinkRekon(
+        linkModal.bankRow,
+        multiSelectedTargets[0].date,
+        multiSelectedTargets[0].type,
+        {
+          ...multiSelectedTargets[0],
+          multiTargets: multiSelectedTargets
+        }
+      );
+      setIsMultiLinkMode(false);
+      setMultiSelectedTargets([]);
+      setLinkModal({ isOpen: false, bankRow: null });
+    }
   };
 
   const handleLink = (targetGroupInfo) => {
@@ -1062,6 +1137,8 @@ export default function RekonBankTab({
 
     if (onLinkRekon) {
       onLinkRekon(linkModal.bankRow, targetGroupInfo.date, targetGroupInfo.type, targetGroupInfo);
+      setIsMultiLinkMode(false);
+      setMultiSelectedTargets([]);
       setLinkModal({ isOpen: false, bankRow: null });
     }
   };
@@ -1103,9 +1180,58 @@ export default function RekonBankTab({
       return null;
     };
 
-    // 1. Jika baris mutasi berstatus 'linked' dengan target grup yang telah dipilih,
-    // gunakan informasi linkedTo secara langsung (akurat 100% dan tidak tertukar dengan baris mutasi lain)
-    if (row.status === 'linked' && dynamicName && row.linkedTo?.date) {
+    // 1. Jika baris mutasi berstatus 'linked' dengan target grup gabungan (>1 kategori / lintas tanggal)
+    if (row.status === 'linked' && Array.isArray(row.linkedTo?.items) && row.linkedTo.items.length > 0) {
+      row.linkedTo.items.forEach((linkedIt) => {
+        if (!linkedIt || !linkedIt.date) return;
+        const foundCat = categories.find(
+          c => c.id === linkedIt.catId || String(linkedIt.name || '').toLowerCase().startsWith(String(c.name || '').toLowerCase())
+        );
+        const baseCatName = foundCat ? foundCat.name : (linkedIt.name || 'Kategori');
+        const susLabel = linkedIt.isSusulan && linkedIt.validDate ? ` [Susulan: ${linkedIt.validDate}]` : '';
+        const nomLabel = Number(linkedIt.nominal || 0) > 0 ? ` (Rp ${formatRp(linkedIt.nominal)})` : '';
+        const finalName = `${baseCatName}${susLabel}${nomLabel}`;
+
+        let proofUrl = row.proofUrl || row.linkedTo.proofUrl || '';
+        const linkedItemPosList = [];
+        const targetDayDoc = allReports && allReports[linkedIt.date] && allReports[linkedIt.date][linkedIt.type];
+        if (targetDayDoc && Array.isArray(targetDayDoc.activeItems)) {
+          targetDayDoc.activeItems.forEach(item => {
+            if (
+              item &&
+              item.bankMatched &&
+              (!linkedIt.catId || item.catId === linkedIt.catId) &&
+              row.id &&
+              (item.bankMatchRowId === row.id || (Array.isArray(item.bankMatchRowIds) && item.bankMatchRowIds.includes(row.id)))
+            ) {
+              let itemKey = `${item.catId}_${item.itemId || item.id}`;
+              if (item.itemDate) itemKey += `_date_${item.itemDate}`;
+              if (item.itemNote) {
+                let h = 0; for(let j=0; j<item.itemNote.length; j++){ h=((h<<5)-h)+item.itemNote.charCodeAt(j); h=h&h; }
+                itemKey += `_note_${Math.abs(h)}`;
+              }
+              if (!proofUrl) {
+                const pu = item.proofUrl || targetDayDoc.formData?.[itemKey + '_buktiUrl'];
+                if (pu) proofUrl = pu;
+              }
+              const itemCat = categories.find(c => c.id === item.catId) || foundCat;
+              if (isFasilitasCat(itemCat, baseCatName)) {
+                const posName = getItemPosFromCatAndItem(itemCat, item.itemId || item.id, item.itemName);
+                if (posName && !linkedItemPosList.includes(posName)) {
+                  linkedItemPosList.push(posName);
+                }
+              }
+            }
+          });
+        }
+        matchedDetails.push({
+          date: linkedIt.date,
+          name: finalName,
+          itemPosList: linkedItemPosList,
+          proofUrl
+        });
+      });
+    } else if (row.status === 'linked' && dynamicName && row.linkedTo?.date) {
       const parts = dynamicName.split(',');
       parts.forEach(p => {
         let cleanName = p.replace(/\s*\(Rp\s*[\d\.,\s]+\)/gi, '').trim();
@@ -1379,11 +1505,7 @@ export default function RekonBankTab({
   // Render Card Baris Mutasi
   const renderMutationCard = (row) => {
     const isPaired = row.status === 'matched' || row.status === 'linked' || !!row.matchedTo || !!row.linkedTo;
-    const isRowLocked = typeof isMonthClosed === 'function' && (
-      isMonthClosed(row.date) ||
-      (row.linkedTo?.date && isMonthClosed(row.linkedTo.date)) ||
-      (Array.isArray(row.inputBaruAllocations) && row.inputBaruAllocations.some(a => isMonthClosed(a.date)))
-    );
+    const isRowLocked = isRowClosed(row);
     return (
       <div key={row.id} className="flex flex-col md:flex-row md:items-center justify-between p-4 sm:p-5 border-b border-gray-100 hover:bg-blue-50/30 transition-colors last:border-b-0 gap-4">
         <div className="flex-1 min-w-0 pr-2">
@@ -2452,18 +2574,135 @@ export default function RekonBankTab({
                 )}
               </div>
               
-              {/* Banner Informasi Validasi Nominal */}
-              <div className="mb-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-slate-100/90 border border-slate-200 text-xs">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-bold text-gray-700">Target Nominal Mutasi:</span>
-                  <span className="font-black text-indigo-700 bg-white px-2.5 py-0.5 rounded-lg border border-indigo-200 text-sm">
-                    Rp {formatRp(linkModal.bankRow.amount)}
-                  </span>
+              {/* Banner Informasi Validasi Nominal & Mode Gabungan */}
+              <div className="mb-3.5 flex flex-col gap-2.5 p-3 rounded-xl bg-slate-100/90 border border-slate-200 text-xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-bold text-gray-700">Target Nominal Mutasi:</span>
+                    <span className="font-black text-indigo-700 bg-white px-2.5 py-0.5 rounded-lg border border-indigo-200 text-sm">
+                      Rp {formatRp(linkModal.bankRow.amount)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsMultiLinkMode(prev => {
+                          const next = !prev;
+                          if (!next) setMultiSelectedTargets([]);
+                          return next;
+                        });
+                      }}
+                      className={`px-3 py-1.5 rounded-lg font-extrabold text-xs border transition-all flex items-center gap-1.5 cursor-pointer ${
+                        isMultiLinkMode
+                          ? 'bg-indigo-600 text-white border-indigo-700 shadow-sm'
+                          : 'bg-white text-indigo-700 border-indigo-300 hover:bg-indigo-50'
+                      }`}
+                      title="Aktifkan jika nominal mutasi berasal dari gabungan >1 kategori / tanggal / susulan"
+                    >
+                      <Plus size={13} />
+                      <span>{isMultiLinkMode ? 'Mode Gabungan: AKTIF' : 'Gabungkan >1 Kategori'}</span>
+                    </button>
+                  </div>
                 </div>
-                <div className="text-[11px] text-gray-500 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-                  <span>Hanya item dengan <strong>nominal yang sama persis</strong> yang dapat dipasangkan.</span>
-                </div>
+
+                {!isMultiLinkMode ? (
+                  <div className="text-[11px] text-gray-500 flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                    <span>
+                      Hanya item dengan <strong>nominal yang sama persis</strong> yang dapat dipasangkan langsung. Jika merupakan gabungan dari beberapa tanggal/susulan, klik <strong>Gabungkan &gt;1 Kategori</strong>.
+                    </span>
+                  </div>
+                ) : (
+                  <div className="bg-white border-2 border-indigo-300 rounded-xl p-3 space-y-2.5 shadow-sm">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-black text-indigo-900">
+                          Terpilih ({multiSelectedTargets.length} Kategori): Rp {formatRp(multiSelectedTotal)}
+                        </span>
+                        {multiRemainingNeeded === 0 && multiSelectedTargets.length > 0 ? (
+                          <span className="text-[11px] font-black text-emerald-700 bg-emerald-50 border border-emerald-300 px-2 py-0.5 rounded-md">
+                            ✓ Total Cocok 100%
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-black text-amber-800 bg-amber-50 border border-amber-300 px-2 py-0.5 rounded-md">
+                            Sisa Kurang: Rp {formatRp(multiRemainingNeeded)}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {multiRemainingNeeded > 0 && exactRemainingCandidates.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (exactRemainingCandidates.length === 1) {
+                                const matchDate = exactRemainingCandidates[0].date;
+                                setLinkModalFilterDate(matchDate);
+                                const parts = matchDate.split('-');
+                                if (parts.length === 3) {
+                                  setLinkModalCalendarMonth(new Date(Number(parts[0]), Number(parts[1]) - 1, 1));
+                                }
+                              } else {
+                                setLinkModalFilterDate('Semua');
+                              }
+                            }}
+                            className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-400 font-black text-[11px] px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer"
+                            title="Langsung tampilkan pos yang nominalnya persis sama dengan sisa kekurangan"
+                          >
+                            Cari Sisa Rp {formatRp(multiRemainingNeeded)} ({exactRemainingCandidates.length} ketemu)
+                          </button>
+                        )}
+
+                        {multiSelectedTargets.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setMultiSelectedTargets([])}
+                            className="text-[11px] font-bold text-gray-600 hover:bg-gray-100 border border-gray-200 px-2 py-1.5 rounded-lg"
+                          >
+                            Reset Pilihan
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={multiSelectedTargets.length === 0 || multiRemainingNeeded !== 0}
+                          onClick={handleConfirmMultiLink}
+                          className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-black text-xs px-3.5 py-1.5 rounded-lg shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <LinkIcon size={13} /> Pasangkan Gabungan ({multiSelectedTargets.length})
+                        </button>
+                      </div>
+                    </div>
+
+                    {multiSelectedTargets.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 pt-1 border-t border-indigo-100">
+                        {multiSelectedTargets.map((sel) => (
+                          <div
+                            key={getCandidateUid(sel)}
+                            className="inline-flex items-center gap-1.5 bg-indigo-50 border border-indigo-200 text-indigo-900 px-2.5 py-1 rounded-lg text-[11px] font-bold"
+                          >
+                            <span>
+                              [{sel.date}] {sel.name}{sel.isSusulan && sel.validDate ? ` (Susulan: ${sel.validDate})` : ''} — Rp {formatRp(sel.nominal)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => toggleMultiTarget(sel)}
+                              className="text-rose-500 hover:text-rose-700 font-black px-1 rounded hover:bg-rose-100"
+                              title="Hapus dari pilihan gabungan"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-indigo-700/80 italic">
+                        Pilih kategori di bawah ini hingga totalnya pas <strong>Rp {formatRp(linkModal.bankRow.amount)}</strong> (bisa lintas tanggal / termasuk item Susulan).
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {candidateItems.length === 0 ? (
@@ -2479,26 +2718,37 @@ export default function RekonBankTab({
                     const itemAmount = Number(item.nominal || 0);
                     const isMatch = (bankAmount === itemAmount);
                     const diff = Math.abs(bankAmount - itemAmount);
+                    const isSelectedInMulti = isMultiLinkMode && multiSelectedTargets.some(t => getCandidateUid(t) === getCandidateUid(item));
+                    const fitsMultiRemaining = isMultiLinkMode && !isSelectedInMulti && itemAmount <= multiRemainingNeeded;
+                    const isExactRemaining = isMultiLinkMode && !isSelectedInMulti && multiSelectedTargets.length > 0 && multiRemainingNeeded > 0 && itemAmount === multiRemainingNeeded;
+                    const isCardActive = isMultiLinkMode ? (isSelectedInMulti || fitsMultiRemaining) : isMatch;
 
                     return (
                       <div 
-                        key={`${item.date}_${item.groupKey}`}
+                        key={`${item.date}_${item.type}_${item.groupKey}`}
                         className={`text-left p-4 rounded-xl border transition-all relative overflow-hidden flex flex-col justify-between ${
-                          isMatch
-                            ? 'bg-white border-2 border-emerald-500 hover:border-emerald-600 shadow-md ring-1 ring-emerald-300'
-                            : 'bg-gray-50/90 border-gray-200 opacity-60 select-none'
+                          isSelectedInMulti
+                            ? 'bg-indigo-50/70 border-2 border-indigo-600 shadow-md ring-1 ring-indigo-300'
+                            : isExactRemaining || (!isMultiLinkMode && isMatch)
+                              ? 'bg-white border-2 border-emerald-500 hover:border-emerald-600 shadow-md ring-1 ring-emerald-300'
+                              : isCardActive
+                                ? 'bg-white border-2 border-blue-300 hover:border-blue-500 shadow-sm'
+                                : 'bg-gray-50/90 border-gray-200 opacity-60 select-none'
                         }`}
                       >
-                        {isMatch && (
+                        {(isExactRemaining || (!isMultiLinkMode && isMatch)) && (
                           <div className="absolute top-0 left-0 w-1.5 h-full bg-emerald-500"></div>
+                        )}
+                        {isSelectedInMulti && (
+                          <div className="absolute top-0 left-0 w-1.5 h-full bg-indigo-600"></div>
                         )}
                         <div>
                           <div className="flex justify-between items-start mb-2 gap-2">
-                            <div className={`font-bold text-sm sm:text-base leading-snug ${isMatch ? 'text-gray-900' : 'text-gray-500'}`}>
+                            <div className={`font-bold text-sm sm:text-base leading-snug ${isCardActive ? 'text-gray-900' : 'text-gray-500'}`}>
                               {item.name}
                             </div>
                             <div className="text-right shrink-0">
-                              <div className={`font-black text-base sm:text-lg ${isMatch ? 'text-emerald-700' : 'text-gray-500'}`}>
+                              <div className={`font-black text-base sm:text-lg ${isSelectedInMulti ? 'text-indigo-700' : isCardActive ? 'text-emerald-700' : 'text-gray-500'}`}>
                                 Rp {formatRp(item.nominal)}
                               </div>
                             </div>
@@ -2507,13 +2757,36 @@ export default function RekonBankTab({
                           <div className="flex gap-1.5 items-center text-xs text-gray-500 flex-wrap">
                             <span className="bg-gray-100 px-2 py-0.5 rounded font-bold text-gray-700">Tgl Dashboard: {item.date}</span>
                             <span className="bg-gray-100 px-2 py-0.5 rounded uppercase font-semibold text-gray-600">{item.type}</span>
-                            {isMatch ? (
+                            {item.isSusulan && (
+                              <span className="bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black px-2 py-0.5 rounded uppercase">
+                                Susulan: {item.validDate || '-'}
+                              </span>
+                            )}
+                            {!isMultiLinkMode ? (
+                              isMatch ? (
+                                <span className="bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] font-black px-2 py-0.5 rounded-md flex items-center gap-1 shadow-2xs">
+                                  <CheckCircle size={12} /> Nominal Sesuai
+                                </span>
+                              ) : (
+                                <span className="bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
+                                  <AlertCircle size={11} /> Beda Rp {formatRp(diff)} (Tidak Sesuai)
+                                </span>
+                              )
+                            ) : isSelectedInMulti ? (
+                              <span className="bg-indigo-100 text-indigo-800 border border-indigo-300 text-[11px] font-black px-2 py-0.5 rounded-md flex items-center gap-1">
+                                <Check size={12} /> Dipilih di Gabungan
+                              </span>
+                            ) : isExactRemaining ? (
                               <span className="bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] font-black px-2 py-0.5 rounded-md flex items-center gap-1 shadow-2xs">
-                                <CheckCircle size={12} /> Nominal Sesuai
+                                <CheckCircle size={12} /> Cocok Sisa Rp {formatRp(multiRemainingNeeded)}
+                              </span>
+                            ) : fitsMultiRemaining ? (
+                              <span className="bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold px-2 py-0.5 rounded-md">
+                                Dapat Digabung
                               </span>
                             ) : (
-                              <span className="bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
-                                <AlertCircle size={11} /> Beda Rp {formatRp(diff)} (Tidak Sesuai)
+                              <span className="bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold px-2 py-0.5 rounded-md">
+                                Melebihi Sisa Target
                               </span>
                             )}
                           </div>
@@ -2527,22 +2800,59 @@ export default function RekonBankTab({
 
                         {/* Area Tombol Aksi */}
                         <div className="mt-3.5 pt-3 border-t border-gray-100 flex items-center justify-between">
-                          {isMatch ? (
+                          {!isMultiLinkMode ? (
+                            isMatch ? (
+                              <>
+                                <span className="text-xs text-emerald-700 font-bold flex items-center gap-1">
+                                  <Check size={14} /> Nilai cocok 100%
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleLink(item)}
+                                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs px-4 py-2 rounded-lg shadow-sm hover:shadow transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer"
+                                >
+                                  <LinkIcon size={14} /> Pasangkan Data
+                                </button>
+                              </>
+                            ) : (
+                              <div className="text-[11px] text-gray-400 font-medium italic flex items-center justify-between w-full">
+                                <span>Nominal berbeda dengan mutasi</span>
+                                <span className="text-rose-500 font-bold text-xs bg-rose-50 border border-rose-100 px-2 py-0.5 rounded">Terkunci</span>
+                              </div>
+                            )
+                          ) : isSelectedInMulti ? (
                             <>
-                              <span className="text-xs text-emerald-700 font-bold flex items-center gap-1">
-                                <Check size={14} /> Nilai cocok 100%
+                              <span className="text-xs text-indigo-700 font-bold flex items-center gap-1">
+                                <Check size={14} /> Masuk keranjang gabungan
                               </span>
                               <button
                                 type="button"
-                                onClick={() => handleLink(item)}
-                                className="bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs px-4 py-2 rounded-lg shadow-sm hover:shadow transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer"
+                                onClick={() => toggleMultiTarget(item)}
+                                className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 font-black text-xs px-3 py-1.5 rounded-lg transition-all cursor-pointer"
                               >
-                                <LinkIcon size={14} /> Pasangkan Data
+                                Batal Pilih
+                              </button>
+                            </>
+                          ) : fitsMultiRemaining ? (
+                            <>
+                              <span className="text-xs text-gray-600 font-semibold">
+                                Sisa nanti: Rp {formatRp(multiRemainingNeeded - itemAmount)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => toggleMultiTarget(item)}
+                                className={`${
+                                  isExactRemaining
+                                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                                    : 'bg-indigo-600 hover:bg-indigo-700'
+                                } text-white font-black text-xs px-4 py-2 rounded-lg shadow-sm flex items-center gap-1.5 active:scale-95 cursor-pointer`}
+                              >
+                                <Plus size={14} /> {isExactRemaining ? 'Pilih (Pas Sisa!)' : 'Pilih ke Gabungan'}
                               </button>
                             </>
                           ) : (
                             <div className="text-[11px] text-gray-400 font-medium italic flex items-center justify-between w-full">
-                              <span>Nominal berbeda dengan mutasi</span>
+                              <span>Melebihi sisa Rp {formatRp(multiRemainingNeeded)}</span>
                               <span className="text-rose-500 font-bold text-xs bg-rose-50 border border-rose-100 px-2 py-0.5 rounded">Terkunci</span>
                             </div>
                           )}
@@ -2555,7 +2865,7 @@ export default function RekonBankTab({
             </div>
 
             <div className="p-4 border-t border-gray-200 bg-white flex justify-end shrink-0">
-              <button onClick={() => setLinkModal({isOpen:false})} className="px-6 py-2 rounded-xl font-bold text-gray-600 hover:bg-gray-100 transition-colors">Batal</button>
+              <button onClick={() => { setIsMultiLinkMode(false); setMultiSelectedTargets([]); setLinkModal({isOpen:false}); }} className="px-6 py-2 rounded-xl font-bold text-gray-600 hover:bg-gray-100 transition-colors">Batal</button>
             </div>
           </div>
         </div>
@@ -2565,11 +2875,7 @@ export default function RekonBankTab({
       {/* 🔴 MODAL: EDIT KETERANGAN / BATALKAN PASANGAN */}
       {/* ============================================================== */}
       {editModal.isOpen && editModal.row && (() => {
-        const isModalRowLocked = typeof isMonthClosed === 'function' && editModal.row && (
-          isMonthClosed(editModal.row.date) ||
-          (editModal.row.linkedTo?.date && isMonthClosed(editModal.row.linkedTo.date)) ||
-          (Array.isArray(editModal.row.inputBaruAllocations) && editModal.row.inputBaruAllocations.some(a => isMonthClosed(a.date)))
-        );
+        const isModalRowLocked = isRowClosed(editModal.row);
 
         return (
           <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
