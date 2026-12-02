@@ -41,6 +41,7 @@ import {
 } from './utils/formatters';
 import { STANDARD_FACILITY_ITEMS, ensureStandardFacilityCategories } from './utils/categoryHelper';
 import { fetchApiDataBackground } from './utils/reportDataHelper';
+import { hasBankMutationConnection, resolveReportItemNominal } from './utils/bankConnectionStatus';
 
 // ==========================================
 // 🔴 FUNGSI PEMANGGILAN API GEMINI (LLM) 
@@ -2881,6 +2882,72 @@ export default function App() {
     setEditNoteModal({ isOpen: false, group: null, item: null, newNote: '' });
   };
 
+  // Simpan atau hapus keterangan manual non-mutasi Rekon Bank (terpisah dari itemNote cetak STSU)
+  const handleSaveManualReconNote = ({ dateStr, entry, noteText, applyToGroup }) => {
+    const targetDate = dateStr || reportDate;
+    if (isMonthClosed(targetDate)) {
+      showToast('Periode bulan ini telah TUTUP BUKU. Perubahan keterangan dikunci.');
+      return;
+    }
+    if (!entry || !entry.docKey) return;
+
+    const baseReports = stateRef.current.allReports || {};
+    const dayData = baseReports[targetDate] || {};
+    const typeData = dayData[entry.docKey];
+    if (!typeData || !Array.isArray(typeData.activeItems)) return;
+
+    const trimmed = String(noteText || '').trim();
+    const formData = typeData.formData || {};
+    const updatedItems = typeData.activeItems.map((it) => {
+      if (!it || typeof it !== 'object') return it;
+      const actualId = it.itemId || it.id || 'direct';
+      const itKey = getActiveItemKey(it.catId, actualId, it.isSusulan, it.validDate, it.itemDate, it.itemNote);
+
+      const matches = (applyToGroup && entry.docType === 'utama')
+        ? (
+          it.catId === entry.catId &&
+          Boolean(it.isSusulan) === Boolean(entry.isSusulan) &&
+          (it.validDate || '') === (entry.validDate || '') &&
+          !hasBankMutationConnection(it) &&
+          resolveReportItemNominal(it, formData) > 0
+        )
+        : (itKey === entry.itemKey);
+
+      if (!matches) return it;
+
+      const nextItem = { ...it };
+      if (trimmed) {
+        nextItem.manualReconNote = trimmed;
+        nextItem.manualReconUpdatedAt = new Date().toISOString();
+      } else {
+        delete nextItem.manualReconNote;
+        delete nextItem.manualReconUpdatedAt;
+      }
+      return nextItem;
+    });
+
+    const newReports = {
+      ...baseReports,
+      [targetDate]: {
+        ...dayData,
+        [entry.docKey]: {
+          ...typeData,
+          activeItems: updatedItems
+        }
+      }
+    };
+
+    saveState(
+      { allReports: newReports },
+      {
+        immediate: true,
+        showToastMessage: trimmed
+          ? 'Keterangan sumber non-mutasi Rekon Bank disimpan!'
+          : 'Keterangan manual berhasil dihapus.'
+      }
+    );
+  };
+
   // ==========================================
   // 🔴 FUNGSI: MENGAMBIL DATA DARI BOT PYTHON
   // ==========================================
@@ -3616,6 +3683,7 @@ export default function App() {
                 <KalenderTab
                   activeTab={activeTab}
                   allReports={allReports}
+                  categories={categories}
                   reportDate={reportDate}
                   closedMonths={closedMonths}
                   isMonthClosed={isMonthClosed}
@@ -4550,6 +4618,26 @@ export default function App() {
                   handleForceSave={handleForceSave}
                   isMonthClosed={isMonthClosed(reportDate)}
                   closedInfo={(closedMonths || {})[getPartitionMonth(reportDate)]}
+                  allReports={allReports}
+                  categories={categories}
+                  activeTypeKey={activeTypeKey}
+                  onFocusReconItem={(entry) => {
+                    if (!entry) return;
+                    if (entry.docType === 'lain') {
+                      if (activeType !== 'lain') {
+                        flushPendingSave();
+                        setActiveType('lain');
+                      }
+                      if (entry.lainIndex && entry.lainIndex !== activeLainIndex) {
+                        setActiveLainIndex(entry.lainIndex);
+                      }
+                    } else if (activeType !== 'utama') {
+                      flushPendingSave();
+                      setActiveType('utama');
+                    }
+                  }}
+                  onGoToRekonBank={() => handleTabSwitch('rekonBank')}
+                  onSaveManualReconNote={handleSaveManualReconNote}
                   onViewDraftCetak={() => {
                     setActiveTab('print');
                     setPrintMode('pdf');

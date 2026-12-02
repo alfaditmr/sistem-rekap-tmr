@@ -1,32 +1,40 @@
 import React, { useState, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Lock } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Lock, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { safeString, formatRp, getLocalYMD } from '../../utils/formatters';
+import { evaluateDayBankConnection } from '../../utils/bankConnectionStatus';
 
 /**
  * Komponen Tab Kalender Status STSU
- * Menampilkan matriks hari dalam bulan dengan indikator kelengkapan STSU Utama, Lain-lain, dan Status Tutup Buku
+ * Menampilkan matriks hari dalam bulan dengan indikator kelengkapan STSU Utama, Lain-lain,
+ * status koneksi mutasi Rekon Bank (Pink = belum lengkap, Hijau = lengkap), dan Status Tutup Buku
  */
 export default function KalenderTab({
   activeTab,
   allReports = {},
+  categories = [],
   reportDate,
   onSelectDay,
   closedMonths = {},
   isMonthClosed
 }) {
   const [calendarMonth, setCalendarMonth] = useState(new Date());
+  const [bankFilter, setBankFilter] = useState('all'); // 'all' | 'incomplete' | 'complete'
 
   const nextMonth = () =>
     setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1));
   const prevMonth = () =>
     setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1));
 
-  const { blanks, days } = useMemo(() => {
+  const { blanks, days, monthBankSummary } = useMemo(() => {
     const year = calendarMonth.getFullYear();
     const month = calendarMonth.getMonth();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
     const firstDayIndex = new Date(year, month, 1).getDay();
     const blanksArr = Array.from({ length: firstDayIndex }, (_, i) => i);
+
+    let incompleteDays = 0;
+    let completeDays = 0;
+
     const daysArr = Array.from({ length: daysInMonth }, (_, i) => {
       const d = i + 1;
       const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -56,6 +64,14 @@ export default function KalenderTab({
         }
       });
 
+      const isDayLocked = typeof isMonthClosed === 'function' && isMonthClosed(dateStr);
+      const bankStatus = isDayLocked ? null : evaluateDayBankConnection(dayData, categories);
+
+      if (!isDayLocked && bankStatus) {
+        if (bankStatus.overallStatus === 'incomplete') incompleteDays++;
+        else if (bankStatus.overallStatus === 'complete') completeDays++;
+      }
+
       return {
         day: d,
         dateStr,
@@ -63,14 +79,23 @@ export default function KalenderTab({
         utamaSequence,
         utamaTotal,
         lainDocs,
-        hasLain: lainDocs.length > 0
+        hasLain: lainDocs.length > 0,
+        isDayLocked,
+        bankStatus
       };
     });
 
-    return { blanks: blanksArr, days: daysArr };
-  }, [calendarMonth, allReports]);
+    return {
+      blanks: blanksArr,
+      days: daysArr,
+      monthBankSummary: { incompleteDays, completeDays }
+    };
+  }, [calendarMonth, allReports, categories, isMonthClosed]);
 
   if (activeTab !== 'kalender') return null;
+
+  const activeMonthKey = `${calendarMonth.getFullYear()}-${String(calendarMonth.getMonth() + 1).padStart(2, '0')}`;
+  const isActiveMonthClosed = Boolean(closedMonths && closedMonths[activeMonthKey]);
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-6 mt-4">
@@ -78,12 +103,12 @@ export default function KalenderTab({
         <div className="bg-gradient-to-r from-blue-600 to-blue-800 p-6 text-center text-white">
           <h2 className="text-2xl font-black mb-1 drop-shadow-sm">Kalender Status STSU</h2>
           <p className="text-blue-100 text-sm opacity-90">
-            Pantau kelengkapan STSU Pendapatan dan STSU Lain-lain.
+            Pantau kelengkapan STSU Pendapatan, STSU Lain-lain, dan status koneksi mutasi Rekon Bank.
           </p>
         </div>
 
         <div className="p-4 sm:p-6">
-          <div className="flex justify-between items-center mb-6 bg-gray-50 p-2 rounded-xl border border-gray-100">
+          <div className="flex justify-between items-center mb-4 bg-gray-50 p-2 rounded-xl border border-gray-100">
             <button
               onClick={prevMonth}
               className="p-2 bg-white rounded-lg shadow-sm border border-gray-200 hover:bg-gray-100 transition-colors"
@@ -94,7 +119,7 @@ export default function KalenderTab({
               <h3 className="text-lg font-bold text-gray-800 uppercase tracking-wide">
                 {calendarMonth.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}
               </h3>
-              {Boolean(closedMonths && closedMonths[`${calendarMonth.getFullYear()}-${String(calendarMonth.getMonth() + 1).padStart(2, '0')}`]) && (
+              {isActiveMonthClosed && (
                 <span className="inline-flex items-center gap-1 text-[11px] font-black bg-indigo-100 text-indigo-800 border border-indigo-200 px-2.5 py-0.5 rounded-full shadow-2xs">
                   <Lock size={12} className="text-indigo-600" /> Tutup Buku
                 </span>
@@ -107,6 +132,63 @@ export default function KalenderTab({
               <ChevronRight size={20} className="text-gray-600" />
             </button>
           </div>
+
+          {/* LEGENDA & FILTER STATUS KONEKSI MUTASI REKON BANK */}
+          {!isActiveMonthClosed ? (
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-5 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-bold text-slate-600">Status Mutasi Bank (SU + SU/L):</span>
+                <span className="inline-flex items-center gap-1.5 font-semibold text-rose-700">
+                  <span className="w-3.5 h-3.5 rounded bg-rose-500 inline-block shadow-sm"></span>
+                  Belum Terkoneksi / Ket. ({monthBankSummary.incompleteDays} hari)
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
+                  <span className="w-3.5 h-3.5 rounded bg-emerald-500 inline-block shadow-sm"></span>
+                  Sudah Terkoneksi / Lengkap ({monthBankSummary.completeDays} hari)
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setBankFilter('all')}
+                  className={`px-2.5 py-1 rounded-lg font-bold transition-colors border ${
+                    bankFilter === 'all'
+                      ? 'bg-slate-800 text-white border-slate-800'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  Semua
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBankFilter('incomplete')}
+                  className={`px-2.5 py-1 rounded-lg font-bold transition-colors border flex items-center gap-1 ${
+                    bankFilter === 'incomplete'
+                      ? 'bg-rose-600 text-white border-rose-600'
+                      : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50'
+                  }`}
+                >
+                  <AlertTriangle size={12} /> Belum ({monthBankSummary.incompleteDays})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBankFilter('complete')}
+                  className={`px-2.5 py-1 rounded-lg font-bold transition-colors border flex items-center gap-1 ${
+                    bankFilter === 'complete'
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+                  }`}
+                >
+                  <CheckCircle2 size={12} /> Lengkap ({monthBankSummary.completeDays})
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="mb-5 px-3 py-2 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs text-indigo-800 font-semibold flex items-center gap-2">
+              <Lock size={14} className="text-indigo-600 shrink-0" />
+              <span>Bulan ini telah Tutup Buku — dikecualikan dari indikator pemeriksaan mutasi Rekon Bank.</span>
+            </div>
+          )}
 
           <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-2 text-center">
             {['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'].map((day) => (
@@ -127,28 +209,64 @@ export default function KalenderTab({
             {days.map((d) => {
               const isToday = d.dateStr === getLocalYMD();
               const isActive = d.dateStr === reportDate;
-              const isDayLocked = typeof isMonthClosed === 'function' && isMonthClosed(d.dateStr);
+              const isDayLocked = d.isDayLocked;
+              const bStatus = d.bankStatus;
+
+              const isIncomplete = !isDayLocked && bStatus?.overallStatus === 'incomplete';
+              const isComplete = !isDayLocked && bStatus?.overallStatus === 'complete';
+
+              const isDimmedByFilter =
+                !isDayLocked &&
+                ((bankFilter === 'incomplete' && !isIncomplete) ||
+                  (bankFilter === 'complete' && !isComplete));
+
+              const dayNumberClass = isIncomplete
+                ? `bg-rose-500 text-white px-2.5 py-0.5 rounded-lg shadow-sm ${isToday ? 'ring-2 ring-blue-500' : ''}`
+                : isComplete
+                  ? `bg-emerald-500 text-white px-2.5 py-0.5 rounded-lg shadow-sm ${isToday ? 'ring-2 ring-blue-500' : ''}`
+                  : isToday
+                    ? 'text-blue-600 bg-blue-100 px-2 rounded-full'
+                    : 'text-gray-700';
+
+              const bankTooltip = isIncomplete
+                ? `Masih ada ${bStatus.unconnectedCount} dari ${bStatus.totalCount} item (SU + SU/L) belum terkoneksi mutasi bank / keterangan manual`
+                : isComplete
+                  ? `Lengkap: ${bStatus.bankCount} Mutasi Bank, ${bStatus.manualCount} Keterangan Manual (SU + SU/L)`
+                  : undefined;
 
               return (
                 <button
                   key={d.day}
                   onClick={() => onSelectDay({ dateStr: d.dateStr })}
+                  title={bankTooltip}
                   className={`relative h-28 sm:h-36 rounded-lg sm:rounded-xl flex flex-col justify-start items-center pt-1.5 sm:pt-2 border transition-all overflow-hidden ${
                     d.hasUtama || d.hasLain
                       ? 'bg-blue-50/30 hover:bg-blue-50 border-blue-200 shadow-sm'
                       : 'bg-white hover:bg-gray-50 border-gray-200'
-                  } ${isActive ? 'ring-2 ring-blue-500 transform scale-105 z-10 bg-blue-50' : ''}`}
+                  } ${isActive ? 'ring-2 ring-blue-500 transform scale-105 z-10 bg-blue-50' : ''} ${
+                    isDimmedByFilter ? 'opacity-35' : ''
+                  }`}
                 >
-                  {isDayLocked && (
+                  {isDayLocked ? (
                     <span className="absolute top-1.5 right-1.5 text-indigo-600/70" title="Periode Bulan Ini Telah Ditutup Buku (Terkunci)">
                       <Lock size={12} />
                     </span>
-                  )}
-                  <span
-                    className={`text-sm sm:text-lg font-bold ${
-                      isToday ? 'text-blue-600 bg-blue-100 px-2 rounded-full' : 'text-gray-700'
-                    }`}
-                  >
+                  ) : isIncomplete ? (
+                    <span
+                      className="absolute top-1.5 right-1.5 bg-rose-100 text-rose-700 border border-rose-300 text-[9px] font-black px-1.5 py-0.5 rounded-full leading-none shadow-sm"
+                      title={bankTooltip}
+                    >
+                      {bStatus.unconnectedCount}
+                    </span>
+                  ) : isComplete ? (
+                    <span
+                      className="absolute top-1.5 right-1.5 bg-emerald-100 text-emerald-700 border border-emerald-300 text-[9px] font-black px-1.5 py-0.5 rounded-full leading-none shadow-sm"
+                      title={bankTooltip}
+                    >
+                      ✓
+                    </span>
+                  ) : null}
+                  <span className={`text-sm sm:text-lg font-bold ${dayNumberClass}`}>
                     {d.day}
                   </span>
 

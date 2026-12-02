@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   CloudDownload,
   Plus,
@@ -15,7 +15,10 @@ import {
   Save,
   FileText,
   Layers,
-  Lock
+  Lock,
+  Landmark,
+  FileEdit,
+  Trash2
 } from 'lucide-react';
 import {
   safeString,
@@ -26,6 +29,8 @@ import {
   getActiveItemKey
 } from '../../utils/formatters';
 import { checkTicketItemTarif } from '../../utils/transitValidation';
+import { getItemBankConnectionInfo, evaluateDayBankConnection } from '../../utils/bankConnectionStatus';
+import FloatingBankStatusPanel, { ManualReconNoteModal } from './FloatingBankStatusPanel';
 
 /**
  * Komponen Tab Input Operasional Harian STSU
@@ -81,12 +86,134 @@ export default function InputHarianTab({
   handleForceSave,
   onViewDraftCetak,
   isMonthClosed = false,
-  closedInfo = null
+  closedInfo = null,
+  allReports = {},
+  categories = [],
+  activeTypeKey = 'utama',
+  onFocusReconItem,
+  onGoToRekonBank,
+  onSaveManualReconNote
 }) {
+  const [manualNoteModal, setManualNoteModal] = useState({
+    isOpen: false,
+    entry: null,
+    defaultApplyGroup: false
+  });
+  const [highlightedKey, setHighlightedKey] = useState('');
+
   if (activeTab !== 'input') return null;
+
+  const currentDayData = (allReports && reportDate && allReports[reportDate]) ? allReports[reportDate] : {};
+
+  const scrollToAndHighlight = (itemKey) => {
+    setTimeout(() => {
+      if (typeof document === 'undefined') return;
+      const rowEl = document.getElementById(`row_${itemKey}`);
+      const inputEl = document.getElementById(`input_${itemKey}`);
+      const targetEl = rowEl || inputEl;
+      if (targetEl) {
+        const y = targetEl.getBoundingClientRect().top + window.scrollY - 150;
+        window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+        setHighlightedKey(itemKey);
+        setTimeout(() => {
+          setHighlightedKey((prev) => (prev === itemKey ? '' : prev));
+        }, 2200);
+      }
+    }, 120);
+  };
+
+  const handleNavigateFromFloatingPanel = (entry) => {
+    if (!entry) return;
+    if (onFocusReconItem) onFocusReconItem(entry);
+    scrollToAndHighlight(entry.itemKey);
+  };
+
+  const handleOpenNoteModalFromCard = (group, item, inputKey, nominal) => {
+    const daySummary = evaluateDayBankConnection(currentDayData, categories);
+    const matchedEntry = daySummary.items.find(
+      (x) => x.docKey === activeTypeKey && x.itemKey === inputKey
+    );
+    const fallbackEntry = matchedEntry || {
+      id: `${activeTypeKey}__${inputKey}`,
+      docKey: activeTypeKey,
+      docType: activeType,
+      lainIndex: activeLainIndex,
+      docLabel: activeType === 'utama' ? 'SU' : (activeLainIndex > 1 ? `SU/L Ke-${activeLainIndex}` : 'SU/L'),
+      sequence: currentReport?.sequence || '',
+      catId: group.catId,
+      catName: group.name,
+      itemId: item.itemId || item.id || 'direct',
+      itemName: item.id === 'direct' ? 'Nominal Pemasukan' : (item.name || ''),
+      itemKey: inputKey,
+      groupKey: group.groupId,
+      isSusulan: Boolean(group.isSusulan),
+      validDate: group.validDate || '',
+      itemDate: group.itemDate || item.itemDate || '',
+      itemNote: item.itemNote || '',
+      nominal: Number(nominal || 0),
+      manualReconNote: item.manualReconNote || ''
+    };
+    setManualNoteModal({
+      isOpen: true,
+      entry: fallbackEntry,
+      defaultApplyGroup: false
+    });
+  };
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-6 no-print">
+      <FloatingBankStatusPanel
+        reportDate={reportDate}
+        dayData={currentDayData}
+        categories={categories}
+        activeType={activeType}
+        activeLainIndex={activeLainIndex}
+        isMonthClosed={isMonthClosed}
+        onNavigateToItem={handleNavigateFromFloatingPanel}
+        onGoToRekonBank={onGoToRekonBank}
+        onOpenManualNoteModal={({ entry, defaultApplyGroup }) =>
+          setManualNoteModal({ isOpen: true, entry, defaultApplyGroup: Boolean(defaultApplyGroup) })
+        }
+        onDeleteManualNote={(entry) => {
+          if (onSaveManualReconNote) {
+            onSaveManualReconNote({
+              dateStr: reportDate,
+              entry,
+              noteText: '',
+              applyToGroup: false
+            });
+          }
+        }}
+      />
+
+      <ManualReconNoteModal
+        modalState={manualNoteModal}
+        categories={categories}
+        dayData={currentDayData}
+        onClose={() => setManualNoteModal({ isOpen: false, entry: null, defaultApplyGroup: false })}
+        onSave={({ entry, noteText, applyToGroup }) => {
+          if (onSaveManualReconNote) {
+            onSaveManualReconNote({
+              dateStr: reportDate,
+              entry,
+              noteText,
+              applyToGroup
+            });
+          }
+          setManualNoteModal({ isOpen: false, entry: null, defaultApplyGroup: false });
+        }}
+        onDelete={(entry) => {
+          if (onSaveManualReconNote) {
+            onSaveManualReconNote({
+              dateStr: reportDate,
+              entry,
+              noteText: '',
+              applyToGroup: false
+            });
+          }
+          setManualNoteModal({ isOpen: false, entry: null, defaultApplyGroup: false });
+        }}
+      />
       {/* 🔒 BANNER PERIODE TUTUP BUKU */}
       {isMonthClosed && (
         <div className="bg-gradient-to-r from-amber-50 via-orange-50 to-amber-50 border-2 border-amber-300 rounded-2xl p-4 sm:p-5 mb-6 shadow-sm flex items-start gap-3.5 animate-in fade-in">
@@ -594,10 +721,15 @@ export default function InputHarianTab({
                     group.itemDate,
                     item.itemNote
                   );
+                  const connInfo = getItemBankConnectionInfo(item, currentReport?.formData);
+                  const isHighlighted = highlightedKey === inputKey;
                   return (
                     <div
                       key={inputKey}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-50 pb-3 last:border-0 last:pb-0"
+                      id={`row_${inputKey}`}
+                      className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-50 pb-3 last:border-0 last:pb-0 transition-all rounded-lg ${
+                        isHighlighted ? 'ring-2 ring-blue-500 bg-blue-50/60 p-2 -mx-2' : ''
+                      }`}
                     >
                       <div className="flex items-start gap-2 sm:w-1/2">
                         {!isMonthClosed && (
@@ -638,6 +770,88 @@ export default function InputHarianTab({
                               </button>
                             ) : null}
                           </div>
+
+                          {/* STATUS KONEKSI MUTASI REKON BANK / KETERANGAN MANUAL (NON-PRINTED) */}
+                          {connInfo.nominal > 0 && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 print:hidden">
+                              {connInfo.status === 'bank' && (
+                                <span
+                                  className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md"
+                                  title={item.bankMatchDate ? `Terkoneksi mutasi bank (${item.bankMatchDate})` : 'Terkoneksi mutasi Rekon Bank'}
+                                >
+                                  <Landmark size={11} className="shrink-0" />
+                                  <span>
+                                    Terkoneksi Bank{item.bankMatchDate ? ` (${formatTanggalTtd(parseYmd(item.bankMatchDate)) || item.bankMatchDate.split(' ')[0]})` : ''}
+                                  </span>
+                                </span>
+                              )}
+
+                              {connInfo.status === 'manual' && (
+                                <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-blue-800 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-md max-w-full">
+                                  <FileEdit size={11} className="text-blue-600 shrink-0" />
+                                  <span className="truncate" title={connInfo.manualNote}>
+                                    Non-Mutasi: {safeString(connInfo.manualNote)}
+                                  </span>
+                                  {!isMonthClosed && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenNoteModalFromCard(group, item, inputKey, connInfo.nominal)}
+                                        className="text-blue-600 hover:text-blue-800 p-0.5 rounded hover:bg-blue-100 shrink-0"
+                                        title="Edit Keterangan Non-Mutasi Bank"
+                                      >
+                                        <Edit size={11} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (onSaveManualReconNote) {
+                                            const daySummary = evaluateDayBankConnection(currentDayData, categories);
+                                            const matched = daySummary.items.find(x => x.docKey === activeTypeKey && x.itemKey === inputKey);
+                                            onSaveManualReconNote({
+                                              dateStr: reportDate,
+                                              entry: matched || {
+                                                docKey: activeTypeKey,
+                                                docType: activeType,
+                                                catId: group.catId,
+                                                itemKey: inputKey,
+                                                isSusulan: Boolean(group.isSusulan),
+                                                validDate: group.validDate || ''
+                                              },
+                                              noteText: '',
+                                              applyToGroup: false
+                                            });
+                                          }
+                                        }}
+                                        className="text-rose-500 hover:text-rose-700 p-0.5 rounded hover:bg-rose-100 shrink-0"
+                                        title="Hapus Keterangan Non-Mutasi Bank"
+                                      >
+                                        <Trash2 size={11} />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              )}
+
+                              {connInfo.status === 'unconnected' && (
+                                <div className="inline-flex items-center gap-1.5 flex-wrap">
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md">
+                                    <AlertTriangle size={11} className="shrink-0" />
+                                    <span>Belum Terkoneksi Mutasi Bank</span>
+                                  </span>
+                                  {!isMonthClosed && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenNoteModalFromCard(group, item, inputKey, connInfo.nominal)}
+                                      className="text-[10px] font-bold text-blue-700 hover:text-white bg-blue-50 hover:bg-blue-600 border border-blue-300 px-2 py-0.5 rounded-md transition-colors"
+                                    >
+                                      + Ket. Manual
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
 
                           {/* DETAIL TRANSAKSI / ASAL DATA MUTASI (NON-PRINTED) */}
                           {Array.isArray(item.bankAllocations) && item.bankAllocations.length >= 1 && (
