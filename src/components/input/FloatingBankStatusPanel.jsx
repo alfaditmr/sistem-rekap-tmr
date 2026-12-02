@@ -245,9 +245,9 @@ export default function FloatingBankStatusPanel({
             {onGoToRekonBank && (
               <button
                 type="button"
-                onClick={onGoToRekonBank}
+                onClick={() => onGoToRekonBank(reportDate)}
                 className="text-[10px] font-bold bg-white hover:bg-rose-100 text-rose-700 border border-rose-300 px-1.5 py-0.5 rounded shrink-0"
-                title="Buka tab Rekon Bank"
+                title={`Buka Detail Mutasi Rekon Bank tanggal ${dateDisplay}`}
               >
                 Cek Bank
               </button>

@@ -22,7 +22,8 @@ export default function RekonBankTab({
   onRefreshCloud,
   closedMonths = {},
   isMonthClosed,
-  onUnlinkApiItem
+  onUnlinkApiItem,
+  focusDateRequest = null
 }) {
   // Helper untuk memvalidasi apakah data transaksi API merupakan transaksi pembayaran sah (bukan Belum Bayar / Belum Transfer)
   const isPaidApiItem = (d) => {
@@ -137,6 +138,7 @@ export default function RekonBankTab({
   const hasInitializedDate = useRef(false);
 
   useEffect(() => {
+    if (focusDateRequest?.date) return;
     if (latestBankDate && !hasInitializedDate.current) {
       setSelectedDate(latestBankDate);
       const parts = latestBankDate.split('-');
@@ -145,7 +147,31 @@ export default function RekonBankTab({
       }
       hasInitializedDate.current = true;
     }
-  }, [latestBankDate]);
+  }, [latestBankDate, focusDateRequest]);
+
+  // Lompat langsung ke tanggal mutasi tertentu jika dibuka dari tombol "Cek Bank" di halaman Input
+  useEffect(() => {
+    const target = focusDateRequest?.date;
+    if (!target || typeof target !== 'string') return;
+    const ymd = target.match(/^\d{4}-\d{2}-\d{2}$/) ? target : parseYmd(target);
+    if (!ymd) return;
+    const parts = ymd.split('-');
+    if (parts.length !== 3) return;
+    hasInitializedDate.current = true;
+    setViewMode('calendar');
+    setDateStatusFilter('all');
+    setSelectedDate(ymd);
+    setCalendarMonth(new Date(Number(parts[0]), Number(parts[1]) - 1, 1));
+    setTimeout(() => {
+      if (typeof document !== 'undefined') {
+        const el = document.getElementById('rekon-detail-mutasi-section');
+        if (el) {
+          const y = el.getBoundingClientRect().top + window.scrollY - 90;
+          window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+        }
+      }
+    }, 150);
+  }, [focusDateRequest]);
 
   // Indexing seluruh mutasi bank berdasarkan tanggal YYYY-MM-DD
   const bankRowsByDate = useMemo(() => {
@@ -1884,7 +1910,7 @@ export default function RekonBankTab({
           </div>
 
           {/* Detail Mutasi Pada Tanggal Terpilih */}
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+          <div id="rekon-detail-mutasi-section" className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
             {selectedDate && typeof isMonthClosed === 'function' && isMonthClosed(selectedDate) && (
               <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 flex items-center justify-between gap-2 text-xs font-bold text-amber-900">
                 <span className="flex items-center gap-1.5">

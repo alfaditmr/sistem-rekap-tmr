@@ -955,6 +955,7 @@ export default function App() {
   const [susulanValidDate, setSusulanValidDate] = useState('');
   const [lainItemDate, setLainItemDate] = useState('');
   const [lainItemNote, setLainItemNote] = useState('');
+  const [rekonBankFocusRequest, setRekonBankFocusRequest] = useState(null);
 
   const safeSetLocalStorage = (key, value) => {
     if (typeof window !== 'undefined') {
@@ -2418,6 +2419,7 @@ export default function App() {
 
   const handleTabSwitch = (newTab) => {
     flushPendingSave();
+    setRekonBankFocusRequest(null);
     setActiveTab(newTab);
     setPrintMode('pdf');
   };
@@ -3704,6 +3706,7 @@ export default function App() {
                     onRefreshCloud={handleManualSync}
                     closedMonths={closedMonths}
                     isMonthClosed={isMonthClosed}
+                    focusDateRequest={rekonBankFocusRequest}
                     bankRows={bankRows}
                     setBankRows={setBankRows}
                     allReports={allReports}
@@ -4636,7 +4639,12 @@ export default function App() {
                       setActiveType('utama');
                     }
                   }}
-                  onGoToRekonBank={() => handleTabSwitch('rekonBank')}
+                  onGoToRekonBank={(targetDate) => {
+                    flushPendingSave();
+                    setRekonBankFocusRequest({ date: targetDate || reportDate, ts: Date.now() });
+                    setActiveTab('rekonBank');
+                    setPrintMode('pdf');
+                  }}
                   onSaveManualReconNote={handleSaveManualReconNote}
                   onViewDraftCetak={() => {
                     setActiveTab('print');
