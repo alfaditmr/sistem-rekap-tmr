@@ -1026,7 +1026,7 @@ export default function FormatRekonChannelReport({
                 <div className="h-20 rekon-ttd-space"></div>
                 <div className="leading-normal">
                   <div className="font-normal">
-                    {safeString(signatures?.leftName || 'Afriana Pulungan S.Si. MAP')}
+                    {safeString(signatures?.leftName || 'Afriana Pulungan, S.Si., M.AP.')}
                   </div>
                   <div>
                     NIP {safeString(signatures?.leftNip || '197304212007012021')}

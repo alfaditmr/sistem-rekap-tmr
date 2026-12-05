@@ -928,10 +928,19 @@ export default function App() {
     return defaultValue;
   };
 
-  const [signatures, setSignatures] = useState(() => getInitialState('tmr_v19_signatures', {
+  const normalizeOfficialSignatures = (sigs) => {
+    if (!sigs || typeof sigs !== 'object') return sigs;
+    const rawLeftName = String(sigs.leftName || '').trim();
+    if (rawLeftName && /\bafriana\s+pulungan\b/i.test(rawLeftName) && rawLeftName !== 'Afriana Pulungan, S.Si., M.AP.') {
+      return { ...sigs, leftName: 'Afriana Pulungan, S.Si., M.AP.' };
+    }
+    return sigs;
+  };
+
+  const [signatures, setSignatures] = useState(() => normalizeOfficialSignatures(getInitialState('tmr_v19_signatures', {
     leftRole: 'Kepala Seksi Pelayanan dan Informasi', leftName: 'Afriana Pulungan, S.Si., M.AP.', leftNip: '197304212007012021',
     rightRole: 'Bendahara Penerimaan', rightName: 'Evi Irmawati', rightNip: '198101082009042006', location: 'Jakarta'
-  }));
+  })));
 
   const [categories, setCategories] = useState(() => ensureStandardFacilityCategories(getInitialState('tmr_v19_categories', [
     { id: 'cat_1', name: 'Pemakaian Fasilitas TMR', type: 'utama', items: STANDARD_FACILITY_ITEMS },
@@ -1618,7 +1627,7 @@ export default function App() {
           await saveState({
             allReports: safeReports,
             bankRows: safeBankRows,
-            signatures: payload.signatures || stateRef.current.signatures,
+            signatures: normalizeOfficialSignatures(payload.signatures || stateRef.current.signatures),
             categories: payload.categories || stateRef.current.categories,
             targets: payload.targets || stateRef.current.targets,
             closedMonths: payload.closedMonths || {}
@@ -1778,6 +1787,7 @@ export default function App() {
         if (Object.keys(loadedSigs).length === 0) {
           loadedSigs = stateRef.current.signatures || {};
         }
+        loadedSigs = normalizeOfficialSignatures(loadedSigs);
         loadedCats = ensureStandardFacilityCategories(loadedCats.length > 0 ? loadedCats : (stateRef.current.categories || []));
         if (Object.keys(loadedTargets).length === 0) {
           loadedTargets = stateRef.current.targets || {};
@@ -2024,9 +2034,10 @@ export default function App() {
           if (data.lastWriterId === CLIENT_ID) return;
 
           if (data.signatures) {
-            stateRef.current.signatures = data.signatures;
-            setSignatures(data.signatures);
-            safeSetLocalStorage('tmr_v19_signatures', data.signatures);
+            const normalizedSigs = normalizeOfficialSignatures(data.signatures);
+            stateRef.current.signatures = normalizedSigs;
+            setSignatures(normalizedSigs);
+            safeSetLocalStorage('tmr_v19_signatures', normalizedSigs);
           }
           if (data.categories) {
             const enrichedCats = ensureStandardFacilityCategories(data.categories);
@@ -2045,7 +2056,7 @@ export default function App() {
             safeSetLocalStorage('tmr_v19_closedMonths', data.closedMonths);
           }
           previousConfigRef.current = JSON.stringify({
-            signatures: data.signatures || stateRef.current.signatures,
+            signatures: stateRef.current.signatures,
             categories: data.categories || stateRef.current.categories,
             targets: data.targets || stateRef.current.targets,
             closedMonths: data.closedMonths || stateRef.current.closedMonths || {}
@@ -2131,6 +2142,7 @@ export default function App() {
       );
       loadedReports = mergedWithOffline;
 
+      loadedSigs = normalizeOfficialSignatures(loadedSigs);
       loadedBankRows = ensureBankRowIds(loadedBankRows);
       const rawBankPartitionsBeforeHeal = partitionBankRowsByMonth(loadedBankRows);
       const rawRepPartitionsBeforeHeal = partitionReportsByMonth(loadedReports);
