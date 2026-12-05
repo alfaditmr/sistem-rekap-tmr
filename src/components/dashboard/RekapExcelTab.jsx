@@ -52,31 +52,12 @@ import TicketingReportTable from './reports/TicketingReportTable';
 import FasilitasPromoTable from './reports/FasilitasPromoTable';
 import StsuKasDaerahTable from './reports/StsuKasDaerahTable';
 import PelimpahanBankModal from '../pelimpahan/PelimpahanBankModal';
-
-// Konfigurasi urutan baku baris Excel (Rekapitulasi Master Ragunan)
-const excelStandardRows = [
-  { id: 'dewasa', name: 'Dewasa', match: (str) => /dewasa/i.test(str) && !/rombongan/i.test(str) && !/primata|schmutzer/i.test(str) },
-  { id: 'anak', name: 'Anak', match: (str) => /anak/i.test(str) && !/rombongan/i.test(str) && !/primata|schmutzer/i.test(str) && !/satwa/i.test(str) },
-  { id: 'romb_dewasa', name: 'Rombongan Dewasa Reduksi 25 %', match: (str) => /rombongan/i.test(str) && /dewasa/i.test(str) && !/primata|schmutzer/i.test(str) },
-  { id: 'romb_anak', name: 'Rombongan Anak Reduksi 25 %', match: (str) => /rombongan/i.test(str) && /anak/i.test(str) && !/primata|schmutzer/i.test(str) },
-  { id: 'kuda', name: 'Kuda Tunggang', match: (str) => /kuda/i.test(str) },
-  { id: 'unta', name: 'Unta Tunggang', match: (str) => /unta/i.test(str) },
-  { id: 'gajah', name: 'Gajah Tunggang', match: (str) => /gajah/i.test(str) },
-  { id: 'tsa', name: 'Taman Satwa Anak', match: (str) => /taman\s*satwa|\btsa\b/i.test(str) },
-  { id: 'prm_dws_wd', name: 'Pusat Primata Dewasa (Hari Biasa)', match: (str) => /primata|schmutzer/i.test(str) && /dewasa/i.test(str) && /biasa/i.test(str) && !/rombongan/i.test(str) },
-  { id: 'prm_ank_wd', name: 'Pusat Primata Anak (Hari Biasa)', match: (str) => /primata|schmutzer/i.test(str) && /anak/i.test(str) && /biasa/i.test(str) && !/rombongan/i.test(str) },
-  { id: 'prm_romb_dws_wd', name: 'Schmutzer Rombongan Dewasa (Hari Biasa)', match: (str) => /primata|schmutzer/i.test(str) && /rombongan/i.test(str) && /dewasa/i.test(str) && /biasa/i.test(str) },
-  { id: 'prm_romb_ank_wd', name: 'Schmutzer Rombongan Anak (Hari Biasa)', match: (str) => /primata|schmutzer/i.test(str) && /rombongan/i.test(str) && /anak/i.test(str) && /biasa/i.test(str) },
-  { id: 'prm_dws_we', name: 'Pusat Primata Dewasa (Weekend / Holiday)', match: (str) => /primata|schmutzer/i.test(str) && /dewasa/i.test(str) && /weekend|besar|libur/i.test(str) && !/rombongan/i.test(str) },
-  { id: 'prm_ank_we', name: 'Pusat Primata Anak (Weekend / Holiday)', match: (str) => /primata|schmutzer/i.test(str) && /anak/i.test(str) && /weekend|besar|libur/i.test(str) && !/rombongan/i.test(str) },
-  { id: 'prm_romb_ank_we', name: 'Schmutzer Rombongan Anak (Weekend)', match: (str) => /primata|schmutzer/i.test(str) && /rombongan/i.test(str) && /anak/i.test(str) && /weekend|besar|libur/i.test(str) },
-  { id: 'prm_romb_dws_we', name: 'Schmutzer Rombongan Dewasa (Weekend)', match: (str) => /primata|schmutzer/i.test(str) && /rombongan/i.test(str) && /dewasa/i.test(str) && /weekend|besar|libur/i.test(str) },
-  { id: 'gol_1', name: 'Kendaraan Golongan I', match: (str) => /gol 1|gol i\b/i.test(str) },
-  { id: 'gol_2', name: 'Kendaraan Golongan II', match: (str) => /gol 2|gol ii\b/i.test(str) && !/mobil/i.test(str) },
-  { id: 'gol_3', name: 'Kendaraan Golongan III', match: (str) => /gol 3|gol iii|mobil/i.test(str) },
-  { id: 'motor', name: 'Sepeda Motor', match: (str) => /motor/i.test(str) },
-  { id: 'sepeda', name: 'Sepeda', match: (str) => /sepeda/i.test(str) && !/motor/i.test(str) },
-];
+import {
+  RETRIBUSI_STANDARD_ROWS,
+  LAIN_STANDARD_ROWS,
+  matchMasterRekapRow,
+  parseFormKeyToIds
+} from '../../utils/masterRekapOrder';
 
 // 5 Kategori Laporan Utama (Mengacu Folder 'format laporan')
 const REPORT_CATEGORIES = [
@@ -203,7 +184,7 @@ export default function RekapExcelTab({
     }
   }, [selectedReportType]);
 
-  // 1. Data Generator: Rekapitulasi Master
+  // 1. Data Generator: Rekapitulasi Master (urutan persis sheet bulanan INPUT 2026.xls)
   const generateExcelData = () => {
     const [yearStr, monthStr] = safeReportMonth.split('-');
     const year = parseInt(yearStr, 10);
@@ -224,17 +205,33 @@ export default function RekapExcelTab({
       }
     }
 
-    const reportRowsMap = new Map();
-    excelStandardRows.forEach((sr) => {
-      reportRowsMap.set(sr.id, {
+    const makeEmptyDaily = () => Array.from({ length: daysInMonth }, () => ({ total: 0, details: {} }));
+
+    const retribusiRowsMap = new Map();
+    RETRIBUSI_STANDARD_ROWS.forEach((sr) => {
+      retribusiRowsMap.set(sr.id, {
+        id: sr.id,
         name: sr.name,
-        dailyTotals: Array.from({ length: daysInMonth }, () => ({ total: 0, details: {} }))
+        dailyTotals: makeEmptyDaily()
       });
     });
 
-    const grandTotalPerDay = Array.from({ length: daysInMonth }, () => ({ total: 0, details: {} }));
+    const lainRowsMap = new Map();
+    LAIN_STANDARD_ROWS.forEach((sr) => {
+      lainRowsMap.set(sr.id, {
+        id: sr.id,
+        name: sr.name,
+        dailyTotals: makeEmptyDaily()
+      });
+    });
+
+    const retribusiTotalPerDay = makeEmptyDaily();
+    const lainTotalPerDay = makeEmptyDaily();
+    const grandTotalPerDay = makeEmptyDaily();
 
     for (let day = 1; day <= daysInMonth; day++) {
+      const dateObj = new Date(year, month - 1, day);
+      const dayOfWeek = dateObj.getDay();
       const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
       const dayAllTypes = allReports[dateStr];
 
@@ -242,56 +239,92 @@ export default function RekapExcelTab({
         Object.keys(dayAllTypes).forEach((typeKey) => {
           const typeData = dayAllTypes[typeKey];
           if (typeData && typeData.formData) {
+            // Indeks activeItems berdasarkan formKey agar metadata (nama, catatan, catId, itemId) terbaca presisi
+            const activeItemByKey = new Map();
+            if (Array.isArray(typeData.activeItems)) {
+              typeData.activeItems.forEach((ai) => {
+                if (!ai) return;
+                const aItemId = ai.itemId || ai.id || 'direct';
+                const aKey = getActiveItemKey(
+                  ai.catId,
+                  aItemId,
+                  ai.isSusulan,
+                  ai.validDate,
+                  ai.itemDate,
+                  ai.itemNote
+                );
+                activeItemByKey.set(aKey, ai);
+              });
+            }
+
             Object.keys(typeData.formData).forEach((formKey) => {
               const val = Number(typeData.formData[formKey]) || 0;
               if (val > 0) {
-                const parts = formKey.split('_');
-                if (parts.length >= 3 && parts[0] === 'cat') {
-                  const catId = `${parts[0]}_${parts[1]}`;
-                  let itemId = '';
-                  if (parts[2] === 'item' && parts[3]) itemId = `${parts[2]}_${parts[3]}`;
-                  else if (parts[2] === 'direct') itemId = 'direct';
+                const matchedActive = activeItemByKey.get(formKey);
+                let catId = matchedActive?.catId || '';
+                let itemId = matchedActive ? (matchedActive.itemId || matchedActive.id || 'direct') : '';
 
-                  if (catId && itemId) {
-                    const cat = categories.find((c) => c.id === catId);
-                    const catName = cat ? cat.name : 'Sumber Lain';
+                if (!catId || !itemId) {
+                  const parsed = parseFormKeyToIds(formKey, categories);
+                  if (!catId) catId = parsed.catId;
+                  if (!itemId) itemId = parsed.itemId;
+                }
 
-                    let itemName = '';
-                    if (itemId === 'direct') itemName = catName;
-                    else {
-                      const itemInfo = cat?.items?.find((i) => i.id === itemId);
-                      itemName = itemInfo ? itemInfo.name : 'Item Tidak Dikenal';
-                    }
+                if (catId && itemId) {
+                  const cat = categories.find((c) => c.id === catId);
+                  const catName = cat ? cat.name : 'Sumber Lain';
 
-                    let matchedRowId = null;
-                    for (const sr of excelStandardRows) {
-                      if (sr.match(itemName)) {
-                        matchedRowId = sr.id;
-                        break;
-                      }
-                    }
-
-                    if (!matchedRowId) {
-                      matchedRowId = `dyn_${itemName}`;
-                      if (!reportRowsMap.has(matchedRowId)) {
-                        reportRowsMap.set(matchedRowId, {
-                          name: itemName,
-                          dailyTotals: Array.from({ length: daysInMonth }, () => ({ total: 0, details: {} }))
-                        });
-                      }
-                    }
-
-                    const dayIndex = day - 1;
-                    const rowObj = reportRowsMap.get(matchedRowId);
-
-                    rowObj.dailyTotals[dayIndex].total += val;
-                    rowObj.dailyTotals[dayIndex].details[catName] =
-                      (rowObj.dailyTotals[dayIndex].details[catName] || 0) + val;
-
-                    grandTotalPerDay[dayIndex].total += val;
-                    grandTotalPerDay[dayIndex].details[catName] =
-                      (grandTotalPerDay[dayIndex].details[catName] || 0) + val;
+                  let itemName = '';
+                  if (itemId === 'direct') {
+                    itemName = matchedActive?.name || catName;
+                  } else {
+                    const itemInfo = cat?.items?.find((i) => i.id === itemId);
+                    itemName = itemInfo ? itemInfo.name : (matchedActive?.name || 'Item Tidak Dikenal');
                   }
+
+                  let itemNote = matchedActive?.itemNote || '';
+                  if (!itemNote && Array.isArray(matchedActive?.bankAllocations) && matchedActive.bankAllocations.length > 0) {
+                    itemNote = matchedActive.bankAllocations
+                      .map((ba) => ba.tenant || ba.desc)
+                      .filter(Boolean)
+                      .join(', ');
+                  }
+
+                  const matched = matchMasterRekapRow({
+                    itemName,
+                    catName,
+                    catId,
+                    itemId,
+                    itemNote,
+                    typeKey,
+                    dayOfWeek
+                  });
+
+                  const targetMap = matched.section === 'lain' ? lainRowsMap : retribusiRowsMap;
+                  const targetSubtotal = matched.section === 'lain' ? lainTotalPerDay : retribusiTotalPerDay;
+
+                  if (!targetMap.has(matched.rowId)) {
+                    targetMap.set(matched.rowId, {
+                      id: matched.rowId,
+                      name: matched.rowName,
+                      dailyTotals: makeEmptyDaily()
+                    });
+                  }
+
+                  const dayIndex = day - 1;
+                  const rowObj = targetMap.get(matched.rowId);
+
+                  rowObj.dailyTotals[dayIndex].total += val;
+                  rowObj.dailyTotals[dayIndex].details[catName] =
+                    (rowObj.dailyTotals[dayIndex].details[catName] || 0) + val;
+
+                  targetSubtotal[dayIndex].total += val;
+                  targetSubtotal[dayIndex].details[catName] =
+                    (targetSubtotal[dayIndex].details[catName] || 0) + val;
+
+                  grandTotalPerDay[dayIndex].total += val;
+                  grandTotalPerDay[dayIndex].details[catName] =
+                    (grandTotalPerDay[dayIndex].details[catName] || 0) + val;
                 }
               }
             });
@@ -300,11 +333,17 @@ export default function RekapExcelTab({
       }
     }
 
-    const finalRows = Array.from(reportRowsMap.values()).filter(
-      (r) => r.dailyTotals.some((d) => d.total > 0) || excelStandardRows.find((sr) => sr.name === r.name)
-    );
+    const retribusiRows = Array.from(retribusiRowsMap.values());
+    const lainRows = Array.from(lainRowsMap.values());
 
-    return { columnStructure, reportRows: finalRows, grandTotalPerDay };
+    return {
+      columnStructure,
+      retribusiRows,
+      lainRows,
+      retribusiTotalPerDay,
+      lainTotalPerDay,
+      grandTotalPerDay
+    };
   };
 
   // 2. Data Generator: Rekonsiliasi Harian (E-Car, Foto Satwa, & Kategori Lain)
@@ -700,9 +739,57 @@ export default function RekapExcelTab({
     };
   };
 
-  // Download Handler Master Excel
+  // Download Handler Master Excel (urutan baris persis sheet bulanan INPUT 2026.xls)
   const handleDownloadExcel = () => {
-    const { columnStructure, reportRows, grandTotalPerDay } = generateExcelData();
+    const {
+      columnStructure,
+      retribusiRows,
+      lainRows,
+      retribusiTotalPerDay,
+      lainTotalPerDay,
+      grandTotalPerDay
+    } = generateExcelData();
+
+    const buildDataRowsHtml = (rows) =>
+      rows
+        .map((row) => {
+          let weekSum = 0;
+          let monthSum = 0;
+          let tr = `<tr><td>${safeString(row.name)}</td>`;
+          columnStructure.forEach((col) => {
+            if (col.type === 'date') {
+              const val = row.dailyTotals[col.day - 1].total;
+              weekSum += val;
+              monthSum += val;
+              tr += `<td class="num">${val > 0 ? formatRp(val) : ''}</td>`;
+            } else {
+              tr += `<td class="week-col">${weekSum > 0 ? formatRp(weekSum) : ''}</td>`;
+              weekSum = 0;
+            }
+          });
+          tr += `<td class="gt-month">${monthSum > 0 ? formatRp(monthSum) : ''}</td></tr>`;
+          return tr;
+        })
+        .join('');
+
+    const buildSummaryRowHtml = (label, totalsPerDay, cellClass, weekClass, monthClass) => {
+      let weekSum = 0;
+      let monthSum = 0;
+      let tr = `<tr><td class="${cellClass}">${label}</td>`;
+      columnStructure.forEach((col) => {
+        if (col.type === 'date') {
+          const val = totalsPerDay[col.day - 1].total;
+          weekSum += val;
+          monthSum += val;
+          tr += `<td class="num ${cellClass}">${val > 0 ? formatRp(val) : ''}</td>`;
+        } else {
+          tr += `<td class="${weekClass}">${weekSum > 0 ? formatRp(weekSum) : ''}</td>`;
+          weekSum = 0;
+        }
+      });
+      tr += `<td class="${monthClass}">${monthSum > 0 ? formatRp(monthSum) : ''}</td></tr>`;
+      return tr;
+    };
 
     let html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
     <head>
@@ -713,6 +800,8 @@ export default function RekapExcelTab({
       .num { text-align: right; }
       .header { font-weight: bold; background-color: #f3f4f6; }
       .week-col { font-weight: bold; background-color: #fef08a; text-align: right; }
+      .sub-total { font-weight: bold; background-color: #e2e8f0; }
+      .sub-week { font-weight: bold; background-color: #cbd5e1; text-align: right; }
       .grand-total { font-weight: bold; background-color: #bfdbfe; }
       .gt-week { font-weight: bold; background-color: #93c5fd; text-align: right; }
       .gt-month { font-weight: bold; background-color: #bbf7d0; text-align: right; }
@@ -737,40 +826,11 @@ export default function RekapExcelTab({
     });
     html += `<th class="header"></th></tr>`;
 
-    reportRows.forEach((row) => {
-      let weekSum = 0;
-      let monthSum = 0;
-      html += `<tr><td>${safeString(row.name)}</td>`;
-
-      columnStructure.forEach((col) => {
-        if (col.type === 'date') {
-          let val = row.dailyTotals[col.day - 1].total;
-          weekSum += val;
-          monthSum += val;
-          html += `<td class="num">${val > 0 ? formatRp(val) : ''}</td>`;
-        } else {
-          html += `<td class="week-col">${weekSum > 0 ? formatRp(weekSum) : ''}</td>`;
-          weekSum = 0;
-        }
-      });
-      html += `<td class="gt-month">${monthSum > 0 ? formatRp(monthSum) : ''}</td></tr>`;
-    });
-
-    let gtWeekSum = 0;
-    let gtMonthSum = 0;
-    html += `<tr><td class="grand-total">JUMLAH Rp</td>`;
-    columnStructure.forEach((col) => {
-      if (col.type === 'date') {
-        let val = grandTotalPerDay[col.day - 1].total;
-        gtWeekSum += val;
-        gtMonthSum += val;
-        html += `<td class="num grand-total">${val > 0 ? formatRp(val) : ''}</td>`;
-      } else {
-        html += `<td class="gt-week">${gtWeekSum > 0 ? formatRp(gtWeekSum) : ''}</td>`;
-        gtWeekSum = 0;
-      }
-    });
-    html += `<td class="gt-month">${gtMonthSum > 0 ? formatRp(gtMonthSum) : ''}</td></tr>`;
+    html += buildDataRowsHtml(retribusiRows);
+    html += buildSummaryRowHtml('Jumlah', retribusiTotalPerDay, 'sub-total', 'sub-week', 'gt-month');
+    html += buildDataRowsHtml(lainRows);
+    html += buildSummaryRowHtml('J  U  M  L  A  H', lainTotalPerDay, 'sub-total', 'sub-week', 'gt-month');
+    html += buildSummaryRowHtml('JUMLAH TOTAL', grandTotalPerDay, 'grand-total', 'gt-week', 'gt-month');
 
     html += `</table></body></html>`;
 
@@ -1272,15 +1332,132 @@ export default function RekapExcelTab({
         {/* 4. CONTENT VIEW TABEL SESUAI TIPE LAPORAN */}
         <div className="p-0 overflow-x-auto">
           {(() => {
-            // A. Laporan Rekapitulasi Master
+            // A. Laporan Rekapitulasi Master (mengikuti urutan resmi sheet bulanan INPUT 2026.xls)
             if (selectedReportType === 'rekapitulasi') {
-              const { columnStructure, reportRows, grandTotalPerDay } = generateExcelData();
+              const {
+                columnStructure,
+                retribusiRows,
+                lainRows,
+                retribusiTotalPerDay,
+                lainTotalPerDay,
+                grandTotalPerDay
+              } = generateExcelData();
+
+              const renderMasterRow = (row, rowKey) => {
+                let weekSum = 0;
+                let monthSum = 0;
+                return (
+                  <tr key={rowKey} className="hover:bg-blue-50/50">
+                    <td
+                      className="sticky-col px-4 py-1.5 border border-gray-300 text-left font-medium text-gray-800 bg-white"
+                      title={row.name}
+                    >
+                      {row.name}
+                    </td>
+                    {columnStructure.map((col) => {
+                      if (col.type === 'date') {
+                        const val = row.dailyTotals[col.day - 1].total;
+                        const details = row.dailyTotals[col.day - 1].details;
+                        weekSum += val;
+                        monthSum += val;
+                        return (
+                          <td
+                            key={`c-${rowKey}-${col.day}`}
+                            className="px-2 py-1.5 border border-gray-300 text-right cursor-help hover:bg-yellow-50"
+                            title={formatDetailsTooltip(val, details)}
+                          >
+                            {val > 0 ? formatRp(val) : ''}
+                          </td>
+                        );
+                      } else {
+                        const currentWeekSum = weekSum;
+                        weekSum = 0;
+                        return (
+                          <td
+                            key={`cw-${rowKey}-${col.name}`}
+                            className="px-2 py-1.5 border border-gray-300 text-right font-bold bg-yellow-50 text-yellow-800"
+                          >
+                            {currentWeekSum > 0 ? formatRp(currentWeekSum) : ''}
+                          </td>
+                        );
+                      }
+                    })}
+                    <td className="px-3 py-1.5 border border-gray-300 text-right font-black text-green-700 bg-green-50">
+                      {monthSum > 0 ? formatRp(monthSum) : ''}
+                    </td>
+                  </tr>
+                );
+              };
+
+              const renderSummaryRow = (label, totalsPerDay, keyPrefix, variant = 'subtotal') => {
+                let weekSum = 0;
+                const finalTotal = totalsPerDay.reduce((acc, curr) => acc + curr.total, 0);
+                const isGrand = variant === 'grand';
+                return (
+                  <tr key={keyPrefix} className={isGrand ? 'bg-blue-100' : 'bg-slate-100'}>
+                    <td
+                      className={`sticky-col px-4 ${
+                        isGrand
+                          ? 'py-3 border border-blue-300 font-black text-blue-900 bg-blue-100 shadow-[inset_0_2px_4px_rgba(0,0,0,0.05)]'
+                          : 'py-2 border border-slate-300 font-bold text-slate-800 bg-slate-100'
+                      } text-left`}
+                    >
+                      {label}
+                    </td>
+                    {columnStructure.map((col) => {
+                      if (col.type === 'date') {
+                        const val = totalsPerDay[col.day - 1].total;
+                        const details = totalsPerDay[col.day - 1].details;
+                        weekSum += val;
+                        return (
+                          <td
+                            key={`${keyPrefix}-${col.day}`}
+                            className={`px-2 ${
+                              isGrand
+                                ? 'py-3 border border-blue-300 font-bold text-blue-900 hover:bg-blue-200'
+                                : 'py-2 border border-slate-300 font-bold text-slate-800 hover:bg-slate-200'
+                            } text-right cursor-help transition-colors`}
+                            title={formatDetailsTooltip(val, details)}
+                          >
+                            {val > 0 ? formatRp(val) : ''}
+                          </td>
+                        );
+                      } else {
+                        const currentWeekSum = weekSum;
+                        weekSum = 0;
+                        return (
+                          <td
+                            key={`${keyPrefix}-w-${col.name}`}
+                            className={`px-2 ${
+                              isGrand
+                                ? 'py-3 border border-blue-300 font-black bg-blue-200 text-blue-900'
+                                : 'py-2 border border-slate-300 font-black bg-amber-100 text-amber-900'
+                            } text-right`}
+                          >
+                            {currentWeekSum > 0 ? formatRp(currentWeekSum) : ''}
+                          </td>
+                        );
+                      }
+                    })}
+                    <td
+                      className={`px-3 ${
+                        isGrand
+                          ? 'py-3 border border-blue-300 font-black bg-green-200 text-green-900 text-xs'
+                          : 'py-2 border border-slate-300 font-black bg-emerald-100 text-emerald-900'
+                      } text-right`}
+                    >
+                      {finalTotal > 0 ? formatRp(finalTotal) : ''}
+                    </td>
+                  </tr>
+                );
+              };
+
               return (
                 <div className="w-full relative">
                   <table className="w-full border-collapse text-[11px] whitespace-nowrap">
                     <thead>
                       <tr>
-                        <th className="sticky-col px-4 py-2 border border-gray-300 bg-gray-200 text-left min-w-[200px] z-20 top-0 font-bold text-gray-700">
+                        <th className="sticky-col px-4 py-2 border border-gray-300 bg-gray-200 text-left min-w-[260px] z-20 top-0 font-bold text-gray-700">
                           UP TAMAN MARGASATWA RAGUNAN
                         </th>
                         {columnStructure.map((col) =>
@@ -1313,96 +1490,20 @@ export default function RekapExcelTab({
                       </tr>
                     </thead>
                     <tbody>
-                      {reportRows.map((row, idx) => {
-                        let weekSum = 0;
-                        let monthSum = 0;
-                        return (
-                          <tr key={`row-${idx}`} className="hover:bg-blue-50/50">
-                            <td
-                              className="sticky-col px-4 py-1.5 border border-gray-300 text-left font-medium text-gray-800"
-                              title={row.name}
-                            >
-                              {row.name}
-                            </td>
-                            {columnStructure.map((col) => {
-                              if (col.type === 'date') {
-                                let val = row.dailyTotals[col.day - 1].total;
-                                let details = row.dailyTotals[col.day - 1].details;
-                                weekSum += val;
-                                monthSum += val;
-                                return (
-                                  <td
-                                    key={`c-${idx}-${col.day}`}
-                                    className="px-2 py-1.5 border border-gray-300 text-right cursor-help hover:bg-yellow-50"
-                                    title={formatDetailsTooltip(val, details)}
-                                  >
-                                    {val > 0 ? formatRp(val) : ''}
-                                  </td>
-                                );
-                              } else {
-                                let currentWeekSum = weekSum;
-                                weekSum = 0;
-                                return (
-                                  <td
-                                    key={`cw-${idx}-${col.name}`}
-                                    className="px-2 py-1.5 border border-gray-300 text-right font-bold bg-yellow-50 text-yellow-800"
-                                  >
-                                    {currentWeekSum > 0 ? formatRp(currentWeekSum) : ''}
-                                  </td>
-                                );
-                              }
-                            })}
-                            <td className="px-3 py-1.5 border border-gray-300 text-right font-black text-green-700 bg-green-50">
-                              {monthSum > 0 ? formatRp(monthSum) : ''}
-                            </td>
-                          </tr>
-                        );
-                      })}
+                      {/* Seksi 1: PENDAPATAN RETRIBUSI DAERAH (R02–R46) */}
+                      {retribusiRows.map((row, idx) => renderMasterRow(row, `ret-${row.id || idx}`))}
 
-                      {/* Baris Grand Total */}
-                      <tr className="bg-blue-100">
-                        <td className="sticky-col px-4 py-3 border border-blue-300 text-left font-black text-blue-900 shadow-[inset_0_2px_4px_rgba(0,0,0,0.05)]">
-                          JUMLAH Rp
-                        </td>
-                        {(() => {
-                          let weekSum = 0;
-                          let monthSum = 0;
-                          return columnStructure.map((col) => {
-                            if (col.type === 'date') {
-                              let val = grandTotalPerDay[col.day - 1].total;
-                              let details = grandTotalPerDay[col.day - 1].details;
-                              weekSum += val;
-                              monthSum += val;
-                              return (
-                                <td
-                                  key={`gt-${col.day}`}
-                                  className="px-2 py-3 border border-blue-300 text-right font-bold text-blue-900 cursor-help hover:bg-blue-200 transition-colors"
-                                  title={formatDetailsTooltip(val, details)}
-                                >
-                                  {val > 0 ? formatRp(val) : ''}
-                                </td>
-                              );
-                            } else {
-                              let currentWeekSum = weekSum;
-                              weekSum = 0;
-                              return (
-                                <td
-                                  key={`gtw-${col.name}`}
-                                  className="px-2 py-3 border border-blue-300 text-right font-black bg-blue-200 text-blue-900"
-                                >
-                                  {currentWeekSum > 0 ? formatRp(currentWeekSum) : ''}
-                                </td>
-                              );
-                            }
-                          });
-                        })()}
-                        <td className="px-3 py-3 border border-blue-300 text-right font-black bg-green-200 text-green-900 text-xs">
-                          {(() => {
-                            let finalTotal = grandTotalPerDay.reduce((acc, curr) => acc + curr.total, 0);
-                            return finalTotal > 0 ? formatRp(finalTotal) : '';
-                          })()}
-                        </td>
-                      </tr>
+                      {/* Baris Subtotal Retribusi (R47: Jumlah) */}
+                      {renderSummaryRow('Jumlah', retribusiTotalPerDay, 'sub-ret', 'subtotal')}
+
+                      {/* Seksi 2: PENDAPATAN LAIN-LAIN / BLUD (R48–R54 + Kerjasama Dinamis) */}
+                      {lainRows.map((row, idx) => renderMasterRow(row, `lain-${row.id || idx}`))}
+
+                      {/* Baris Subtotal Lain-Lain (R61: J  U  M  L  A  H) */}
+                      {renderSummaryRow('J  U  M  L  A  H', lainTotalPerDay, 'sub-lain', 'subtotal')}
+
+                      {/* Baris Grand Total (R63: JUMLAH TOTAL) */}
+                      {renderSummaryRow('JUMLAH TOTAL', grandTotalPerDay, 'gt-all', 'grand')}
                     </tbody>
                   </table>
                 </div>
