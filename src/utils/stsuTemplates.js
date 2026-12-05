@@ -270,9 +270,14 @@ export const STSU_TEMPLATES = [
     heading: ['PENDAPATAN BLUD DARI', 'JASA GIRO'],
     rows: ({ items, subtotal }) => {
       const note = joinNote(items);
+      const secondLine = note
+        ? /^(kas|jakone|rekening)\b/i.test(note)
+          ? note
+          : `Kas Bulan ${note}`
+        : 'Kas Bulan ........................';
       return [
         {
-          lines: ['Hasil pendapatan Jagir dari  Rekening', note ? `Kas Bulan ${note}` : 'Kas Bulan ........................'],
+          lines: ['Hasil pendapatan Jagir dari  Rekening', secondLine],
           amount: subtotal
         }
       ];
@@ -288,6 +293,9 @@ export const STSU_TEMPLATES = [
     heading: ['PENDAPATAN BLUD DARI HASIL', 'KERJASAMA DENGAN PIHAK LAIN'],
     rows: ({ items, subtotal, catName }) => {
       const note = joinNote(items);
+      if (note && /^hasil\s+pendapatan/i.test(note)) {
+        return [{ lines: [note], amount: subtotal }];
+      }
       return [
         {
           lines: ['Hasil Pendapatan atas Perjanjian Sewa', ...(note ? [note] : [clean(catName)])],
@@ -306,37 +314,72 @@ export const STSU_TEMPLATES = [
     heading: ['PENDAPATAN BLUD DARI', 'PENGEMBANGAN USAHA :'],
     rows: ({ items, subtotal, itemDateText, dateText }) => {
       const fallbackDate = itemDateText || items.find((i) => i.itemDateText)?.itemDateText || dateText || '';
-      const descList = [];
+
+      // Format khusus Listrik Autodebet (STSU-PLL Listrik.xls sheet 27)
+      const combinedText = items
+        .flatMap((it) => [
+          it.name,
+          it.note,
+          ...(Array.isArray(it.allocations) ? it.allocations.map((a) => `${a.tenant || ''} ${a.desc || ''}`) : [])
+        ])
+        .filter(Boolean)
+        .join(' ');
+      const isAutodebet = /\bauto\s*-?\s*debet\b/i.test(combinedText);
+
+      if (isAutodebet) {
+        const note = joinNote(items);
+        const autodebetDate = dateText || fallbackDate;
+        const secondLine =
+          note && /\b(tanggal|tgl)\b/i.test(note)
+            ? note
+            : `Autodebet Tanggal ${autodebetDate}`;
+        return [
+          {
+            lines: ['Hasil pendapatan rekening listrik', secondLine],
+            amount: subtotal
+          }
+        ];
+      }
+
+      const detailLines = [];
+      const seenEntries = new Set();
+
+      const pushTenantLines = (rawName, dateVal) => {
+        const n = clean(rawName);
+        const d = clean(dateVal);
+        const entryKey = `${n.toLowerCase()}||${d.toLowerCase()}`;
+        if (seenEntries.has(entryKey)) return;
+        seenEntries.add(entryKey);
+
+        if (n) {
+          detailLines.push(n);
+          if (d && !/tanggal|tgl|pemakaian/i.test(n)) {
+            detailLines.push(`Pemakaian tanggal ${d}`);
+          }
+        } else if (d) {
+          detailLines.push(`Pemakaian tanggal ${d}`);
+        }
+      };
 
       items.forEach((it) => {
         if (Array.isArray(it.allocations) && it.allocations.length > 0) {
           it.allocations.forEach((alloc) => {
-            const n = clean(alloc.tenant || alloc.desc || it.note || (it.name && !/listrik/i.test(it.name) ? it.name : ''));
+            const n = alloc.tenant || alloc.desc || it.note || (it.name && !/listrik/i.test(it.name) ? it.name : '');
             const d = alloc.itemDateText || it.itemDateText || fallbackDate;
-            if (n) {
-              descList.push(d && !/tanggal|tgl|pemakaian/i.test(n) ? `${n} pemakaian tanggal ${d}` : n);
-            } else if (d) {
-              descList.push(`pemakaian tanggal ${d}`);
-            }
+            pushTenantLines(n, d);
           });
         } else {
-          const n = clean(it.note || (it.name && !/listrik/i.test(it.name) ? it.name : ''));
+          const n = it.note || (it.name && !/listrik/i.test(it.name) ? it.name : '');
           const d = it.itemDateText || fallbackDate;
-          if (n) {
-            descList.push(d && !/tanggal|tgl|pemakaian/i.test(n) ? `${n} pemakaian tanggal ${d}` : n);
-          } else if (d) {
-            descList.push(`pemakaian tanggal ${d}`);
-          }
+          pushTenantLines(n, d);
         }
       });
-
-      const uniqueDescs = Array.from(new Set(descList));
 
       return [
         {
           lines: [
             'Hasil pendapatan rekening listrik dari',
-            ...(uniqueDescs.length > 0 ? uniqueDescs : fallbackDate ? [`pemakaian tanggal ${fallbackDate}`] : [])
+            ...(detailLines.length > 0 ? detailLines : fallbackDate ? [`Pemakaian tanggal ${fallbackDate}`] : [])
           ],
           amount: subtotal
         }
@@ -353,12 +396,17 @@ export const STSU_TEMPLATES = [
     heading: ['PENDAPATAN BLUD DARI', 'PENGEMBANGAN USAHA :'],
     rows: ({ items, subtotal }) => {
       const note = joinNote(items);
+      const periodLine = note
+        ? /^(up\s*tmr|periode|bulan)\b/i.test(note)
+          ? note
+          : `UP TMR periode Bulan ${note}`
+        : 'UP TMR periode Bulan ..............';
       return [
         {
           lines: [
             'Hasil Pendapatan penjualan sampah',
             'Anorganik Bank Sampah Tamara',
-            note ? `UP TMR periode Bulan ${note}` : 'UP TMR periode Bulan ..............'
+            periodLine
           ],
           amount: subtotal
         }

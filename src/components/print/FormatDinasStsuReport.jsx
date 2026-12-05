@@ -4,6 +4,15 @@ import { resolveStsuTemplate, isTicketCategory, isExcludedFromFormatDinas, resol
 
 const capitalizeFirst = (s = '') => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
+const formatRpDinas = (val) => {
+  const num = Number(val || 0);
+  if (!Number.isFinite(num)) return '0,00';
+  const rounded = Math.round(num * 100) / 100;
+  const intPart = Math.trunc(rounded);
+  const decPart = Math.round(Math.abs(rounded - intPart) * 100);
+  return `${formatRp(intPart)},${String(decPart).padStart(2, '0')}`;
+};
+
 /**
  * Cetak STSU Format Dinas (mengikuti contoh resmi di folder "format cetak").
  * Satu kategori transaksi resmi = satu lembar STSU dengan kop surat resmi (Logo DKI & Logo Ragunan),
@@ -226,24 +235,92 @@ export default function FormatDinasStsuReport({
         .dinas-page {
           width: 210mm;
           max-width: 100%;
-          min-height: 148mm;
-          padding: 20mm 16mm 12mm 16mm;
+          min-height: 205mm;
+          padding: 18mm 15mm 14mm 15mm;
           box-sizing: border-box;
           background: #ffffff;
           color: #000000;
-          font-family: Arial, Helvetica, sans-serif;
-          font-size: 10pt;
-          line-height: 1.35;
+          font-family: 'Trebuchet MS', Arial, Helvetica, sans-serif;
+          font-size: 11pt;
+          line-height: 1.38;
           margin: 0 auto 20px auto;
         }
         .dinas-page * {
-          font-family: Arial, Helvetica, sans-serif !important;
           box-sizing: border-box;
+        }
+        .dinas-font-arial {
+          font-family: Arial, Helvetica, sans-serif !important;
+        }
+        .dinas-font-body {
+          font-family: 'Trebuchet MS', Arial, Helvetica, sans-serif !important;
+        }
+        .dinas-kop-rule {
+          height: 5px;
+          border-top: 2.5px solid #000000;
+          border-bottom: 1px solid #000000;
+          margin-top: 6px;
+          margin-bottom: 12px;
+        }
+        .dinas-table {
+          width: 100%;
+          border-collapse: collapse;
+          table-layout: fixed;
+          border: 1px solid #000000;
+          font-family: 'Trebuchet MS', Arial, Helvetica, sans-serif !important;
+        }
+        .dinas-table th,
+        .dinas-table td {
+          border-top: none;
+          border-bottom: none;
+          border-left: 1px solid #000000;
+          border-right: 1px solid #000000;
+          font-weight: 400;
+          color: #000000;
+          vertical-align: top;
+        }
+        .dinas-table thead tr th {
+          border-top: 1px solid #000000;
+          border-bottom: 1px solid #000000;
+          text-align: center;
+          vertical-align: middle;
+          padding: 7px 4px;
+          font-size: 11.5pt;
+          font-weight: 400;
+        }
+        .dinas-table .dinas-col-rp {
+          border-right: none !important;
+          padding-left: 6px;
+          padding-right: 2px;
+          text-align: left;
+          white-space: nowrap;
+        }
+        .dinas-table .dinas-col-amt {
+          border-left: none !important;
+          padding-left: 2px;
+          padding-right: 8px;
+          text-align: right;
+          white-space: nowrap;
+        }
+        .dinas-table tr.dinas-double-rule td {
+          height: 4px;
+          padding: 0 !important;
+          font-size: 0;
+          line-height: 0;
+          border-top: 1px solid #000000;
+          border-bottom: 1px solid #000000;
+        }
+        .dinas-table tr.dinas-total-row td {
+          border-bottom: 1px solid #000000;
+          padding-top: 4px;
+          padding-bottom: 4px;
+          font-size: 11.5pt;
+          font-weight: 400;
+          vertical-align: middle;
         }
         @media print {
           @page {
             size: A4 portrait;
-            margin: 20mm 15mm 10mm 15mm !important;
+            margin: 18mm 15mm 12mm 15mm !important;
           }
           html, body {
             background: #ffffff !important;
@@ -259,7 +336,7 @@ export default function FormatDinasStsuReport({
             width: 100% !important;
             max-width: 100% !important;
             margin: 0 !important;
-            padding: 0 0 10mm 0 !important;
+            padding: 0 0 8mm 0 !important;
             min-height: 0 !important;
             box-shadow: none !important;
             border: none !important;
@@ -337,142 +414,209 @@ export default function FormatDinasStsuReport({
 
         {pages.map((page) => {
           const t = page.template;
+          const mainHeadingLines = t.heading.slice(0, 2);
+          const subHeadingLines = t.heading.slice(2);
           return (
             <div
               key={page.key}
-              className="dinas-page border border-gray-300 shadow-xl print:border-none print:shadow-none mb-6 print:mb-0"
+              className="dinas-page dinas-font-body border border-gray-300 shadow-xl print:border-none print:shadow-none mb-6 print:mb-0"
             >
-              {/* KOP SURAT RESMI KEDINASAN */}
-              <div className="flex items-center justify-between pb-2 mb-3 border-b-[2.5px] border-black">
-                <div className="w-24 h-16 flex items-center justify-start shrink-0">
+              {/* KOP SURAT RESMI KEDINASAN (SESUAI TEMPLATE EXCEL FORMAT LAPORAN STSU) */}
+              <div className="dinas-font-arial flex items-center justify-between gap-2">
+                <div className="w-[74px] h-[70px] flex items-center justify-start shrink-0">
                   <img
                     src="/assets/jaya-raya.png"
                     alt="Logo Jaya Raya"
-                    className="max-h-16 w-auto object-contain"
+                    className="max-h-[70px] w-auto object-contain"
                   />
                 </div>
-                <div className="text-center font-bold flex-1 px-1 leading-tight select-none">
-                  <div className="text-[10.5pt] sm:text-[11pt] uppercase font-bold tracking-tight whitespace-nowrap">
+                <div className="dinas-font-arial text-center font-normal flex-1 leading-snug select-none">
+                  <div className="dinas-font-arial text-[10pt] uppercase font-normal tracking-normal whitespace-nowrap">
                     PEMERINTAH PROVINSI DAERAH KHUSUS IBUKOTA JAKARTA
                   </div>
-                  <div className="text-[10pt] sm:text-[10.5pt] uppercase font-bold tracking-normal whitespace-nowrap mt-0.5">
+                  <div className="dinas-font-arial text-[12.8pt] uppercase font-normal tracking-normal whitespace-nowrap mt-1">
                     UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN
                   </div>
                 </div>
-                <div className="w-24 h-16 flex items-center justify-end shrink-0">
+                <div className="w-[88px] h-[70px] flex items-center justify-end shrink-0">
                   <img
                     src="/assets/logo-tmr.png"
                     alt="Logo TMR"
-                    className="max-h-16 w-auto object-contain"
+                    className="max-h-[70px] w-auto object-contain"
                   />
                 </div>
               </div>
+              <div className="dinas-kop-rule" />
 
               {/* NOMOR SURAT STSU */}
-              <div className="mt-1 mb-3 text-[10pt]">No. &nbsp; {safeString(computedStsuNo)}</div>
+              <div className="dinas-font-arial flex items-baseline gap-9 mt-2 mb-2 text-[11.5pt] font-normal">
+                <span>No.</span>
+                <span>{safeString(computedStsuNo)}</span>
+              </div>
 
               {/* JUDUL DOKUMEN & SUBTITLE */}
-              <div className="text-center font-bold leading-snug">
-                <div className="text-[11pt] tracking-wide">SURAT TANDA SETOR UANG</div>
+              <div className="dinas-font-body text-center font-normal leading-snug mt-1">
+                <div className="text-[13pt] font-normal">SURAT TANDA SETOR UANG</div>
                 {t.title.map((l, i) => (
-                  <div key={i} className="text-[10.5pt]">
+                  <div key={i} className="text-[13pt] font-normal">
                     {l}
                   </div>
                 ))}
               </div>
-              <div className="mt-3 mb-1 text-[10pt]">dengan rincian sebagai berikut :</div>
+              <div className="dinas-font-body mt-4 mb-2.5 text-[11.5pt] font-normal">
+                dengan rincian sebagai berikut :
+              </div>
 
-              {/* TABEL RINCIAN STSU KEDINASAN */}
-              <table className="w-full border-collapse" style={{ tableLayout: 'fixed' }}>
+              {/* TABEL RINCIAN STSU KEDINASAN (KOTAK GARIS TEGAS PENUH SESUAI EXCEL RESMI) */}
+              <table className="dinas-table">
                 <colgroup>
-                  <col style={{ width: '40px' }} />
-                  <col style={{ width: '150px' }} />
-                  <col />
-                  <col style={{ width: '36px' }} />
-                  <col style={{ width: '120px' }} />
+                  <col style={{ width: '6%' }} />
+                  <col style={{ width: '25.5%' }} />
+                  <col style={{ width: '41%' }} />
+                  <col style={{ width: '6%' }} />
+                  <col style={{ width: '21.5%' }} />
                 </colgroup>
                 <thead>
-                  <tr className="border-t border-b border-dashed border-black font-bold text-center text-[10pt]">
-                    <th className="py-1">NO.</th>
-                    <th className="py-1">KODE REKENING</th>
-                    <th className="py-1 text-left pl-1">U R A I A N</th>
-                    <th colSpan={2} className="py-1 text-right pr-1">
-                      JUMLAH
-                    </th>
+                  <tr>
+                    <th>NO.</th>
+                    <th>KODE REKENING</th>
+                    <th>U R A I A N</th>
+                    <th colSpan={2}>JUMLAH</th>
                   </tr>
                 </thead>
-                <tbody className="text-[10pt]">
+                <tbody>
+                  {/* BARIS KODE REKENING & JUDUL URAIAN (BOLD) */}
                   <tr>
                     <td></td>
-                    <td className="align-top pt-2 font-normal">{t.kode}</td>
-                    <td colSpan={3} className="pt-2 pl-1 font-bold">
-                      {t.heading.map((l, i) => (
-                        <div key={i} className={i >= 2 ? 'font-normal' : ''}>
+                    <td className="text-center pt-1.5 pb-0.5 px-1 text-[11.5pt] font-normal">
+                      {t.kode}
+                    </td>
+                    <td className="pt-1.5 pb-0.5 px-1.5 text-[11.5pt] leading-[1.48]">
+                      {mainHeadingLines.map((l, i) => (
+                        <div key={i} className="font-bold">
                           {l}
                         </div>
                       ))}
+                      {subHeadingLines.length > 0 && (
+                        <div className="mt-3 text-[11pt] font-normal">
+                          {subHeadingLines.map((l, i) => (
+                            <div key={i}>{l}</div>
+                          ))}
+                        </div>
+                      )}
                     </td>
+                    <td className="dinas-col-rp"></td>
+                    <td className="dinas-col-amt"></td>
                   </tr>
+
+                  {/* BARIS SPASI ANTARA HEADING DAN ITEM PERTAMA */}
+                  {subHeadingLines.length === 0 && (
+                    <tr>
+                      <td><div className="h-[18px]" /></td>
+                      <td></td>
+                      <td></td>
+                      <td className="dinas-col-rp"></td>
+                      <td className="dinas-col-amt"></td>
+                    </tr>
+                  )}
+
+                  {/* BARIS ITEM RINCIAN */}
                   {page.rows.map((row, idx) => (
                     <tr key={idx}>
-                      <td className="align-top text-center pt-1">{idx + 1}</td>
+                      <td className="text-center pt-1 pb-0.5 text-[11.5pt] font-normal">
+                        {idx + 1}
+                      </td>
                       <td></td>
-                      <td className="pt-1 pl-1 align-top">
+                      <td className="pt-1 pb-0.5 px-1.5 text-[10.8pt] font-normal leading-[1.48]">
                         {row.lines.map((l, i) => (
                           <div key={i}>{l}</div>
                         ))}
                       </td>
-                      <td className="align-top pt-1">Rp.</td>
-                      <td className="align-top pt-1 text-right pr-1 font-normal">{formatRp(row.amount)}</td>
+                      <td className="dinas-col-rp pt-1 pb-0.5 text-[10.8pt] font-normal">
+                        Rp.
+                      </td>
+                      <td className="dinas-col-amt pt-1 pb-0.5 text-[10.8pt] font-normal">
+                        {formatRpDinas(row.amount)}
+                      </td>
                     </tr>
                   ))}
+
+                  {/* BARIS KETERANGAN TANGGAL / AUTODEBET DI BAWAH ITEM */}
                   {page.footerLines.map((l, i) => (
                     <tr key={`f${i}`}>
                       <td></td>
                       <td></td>
-                      <td colSpan={3} className="pl-1 pt-0.5">
+                      <td className="px-1.5 pt-0.5 pb-0.5 text-[10.8pt] font-normal leading-[1.45]">
                         {l}
                       </td>
+                      <td className="dinas-col-rp"></td>
+                      <td className="dinas-col-amt"></td>
                     </tr>
                   ))}
+
+                  {/* RUANG KOSONG BAWAH TABEL SEBELUM GARIS GANDA TOTAL */}
                   <tr>
-                    <td colSpan={5} className="h-2"></td>
+                    <td><div className="h-[38px]" /></td>
+                    <td></td>
+                    <td></td>
+                    <td className="dinas-col-rp"></td>
+                    <td className="dinas-col-amt"></td>
                   </tr>
-                  <tr className="border-t border-b border-dashed border-black font-bold text-[10pt]">
+
+                  {/* GARIS HORIZONTAL GANDA DI ATAS TOTAL */}
+                  <tr className="dinas-double-rule">
+                    <td><div className="h-[2px]" /></td>
                     <td></td>
                     <td></td>
-                    <td className="py-1 pl-1">T o t a l</td>
-                    <td className="py-1">Rp.</td>
-                    <td className="py-1 text-right pr-1">{formatRp(page.subtotal)}</td>
+                    <td className="dinas-col-rp"></td>
+                    <td className="dinas-col-amt"></td>
+                  </tr>
+
+                  {/* BARIS TOTAL */}
+                  <tr className="dinas-total-row">
+                    <td></td>
+                    <td></td>
+                    <td className="px-1.5 text-left">T o t a l</td>
+                    <td className="dinas-col-rp">Rp.</td>
+                    <td className="dinas-col-amt">{formatRpDinas(page.subtotal)}</td>
                   </tr>
                 </tbody>
               </table>
 
-              {/* TERBILANG NOMINAL */}
-              <div className="mt-3 mb-6 text-[10pt]">
-                <span className="font-bold">Terbilang : </span>
-                <span className="italic">{capitalizeFirst(terbilang(page.subtotal))} rupiah.-</span>
+              {/* TERBILANG NOMINAL (TEGAK & NORMAL SESUAI TEMPLATE RESMI) */}
+              <div className="dinas-font-body mt-4 mb-6 text-[10.8pt] font-normal">
+                Terbilang : {capitalizeFirst(terbilang(page.subtotal))} rupiah.-
               </div>
 
-              {/* TANDA TANGAN KEDINASAN (2 KOLOM) */}
-              <div className="grid grid-cols-2 text-center break-inside-avoid text-[10pt]">
-                <div>
+              {/* TANDA TANGAN KEDINASAN (2 KOLOM TEGAK TANPA BOLD/UNDERLINE SESUAI EXCEL RESMI) */}
+              <div className="dinas-font-body flex justify-between items-start text-center break-inside-avoid text-[10.8pt] font-normal">
+                <div className="w-[45%]">
                   <div>&nbsp;</div>
-                  <div>{safeString(signatures.leftRole || 'Kepala Seksi Pelayanan dan Informasi')}</div>
-                  <div className="h-20"></div>
-                  <div className="font-bold underline">
+                  <div className="mt-4">
+                    {safeString(signatures.leftRole || 'Kepala Seksi Pelayanan dan Informasi')}
+                  </div>
+                  <div className="h-[78px]"></div>
+                  <div className="font-normal">
                     {safeString(signatures.leftName || 'Afriana Pulungan, S.Si., M.AP.')}
                   </div>
-                  <div>NIP {safeString(signatures.leftNip || '197304212007012021')}</div>
+                  <div className="font-normal">
+                    NIP {safeString(signatures.leftNip || '197304212007012021')}
+                  </div>
                 </div>
-                <div>
+                <div className="w-[38%]">
                   <div>
                     {safeString(signatures.location || 'Jakarta')}, {signatureText}
                   </div>
-                  <div>{safeString(signatures.rightRole || 'Bendahara Penerimaan')}</div>
-                  <div className="h-20"></div>
-                  <div className="font-bold underline">{safeString(signatures.rightName || 'Evi Irmawati')}</div>
-                  <div>NIP {safeString(signatures.rightNip || '198101082009042006')}</div>
+                  <div className="mt-4">
+                    {safeString(signatures.rightRole || 'Bendahara Penerimaan')}
+                  </div>
+                  <div className="h-[78px]"></div>
+                  <div className="font-normal">
+                    {safeString(signatures.rightName || 'Evi Irmawati')}
+                  </div>
+                  <div className="font-normal">
+                    NIP {safeString(signatures.rightNip || '198101082009042006')}
+                  </div>
                 </div>
               </div>
             </div>
