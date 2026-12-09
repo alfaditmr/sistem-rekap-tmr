@@ -704,6 +704,16 @@ export default function FormatRekonChannelReport({
 
       {/* PRINT STYLE KHUSUS FORMAT STSU & REKON CHANNEL (TEPAT 2 LEMBAR: PORTRAIT + LANDSCAPE) */}
       <style>{`
+        .rekon-channel-printable,
+        .rekon-channel-printable *,
+        .rekon-portrait-sheet,
+        .rekon-portrait-sheet *,
+        .print-landscape-lembar2,
+        .print-landscape-lembar2 *,
+        .rekon-rombongan-sheet,
+        .rekon-rombongan-sheet * {
+          font-family: Arial, Helvetica, sans-serif !important;
+        }
         @media print {
           ${selectedChannel === 'ROMBONGAN' ? `
             @page {
@@ -834,7 +844,11 @@ export default function FormatRekonChannelReport({
       {/* KONDISI 1: JIKA MEMILIH LAPORAN ROMBONGAN IWM (11 KOLOM STANDAR)    */}
       {/* =================================================================== */}
       {selectedChannel === 'ROMBONGAN' ? (
-        <div id="printable-area" className="rekon-rombongan-sheet bg-white p-6 sm:p-10 shadow-lg mx-auto border border-gray-200 text-black max-w-[297mm] w-full print:max-w-none print:p-0 print:border-none print:shadow-none">
+        <div
+          id="printable-area"
+          style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
+          className="rekon-rombongan-sheet bg-white p-6 sm:p-10 shadow-lg mx-auto border border-gray-200 text-black max-w-[297mm] w-full print:max-w-none print:p-0 print:border-none print:shadow-none"
+        >
           <div className="text-center mb-6">
             <h2 className="font-extrabold text-lg uppercase tracking-wide">DATA PENGUNJUNG ROMBONGAN</h2>
             <h3 className="font-bold text-base uppercase">KANTOR PENGELOLA TAMAN MARGASATWA RAGUNAN</h3>
@@ -873,14 +887,14 @@ export default function FormatRekonChannelReport({
                       <td className="border border-black p-1.5 text-center">{r.no || (idx + 1)}</td>
                       <td className="border border-black p-1.5 text-left">{r.lokasi}</td>
                       <td className="border border-black p-1.5 text-center">{r.pos || 'POS 1 Utama'}</td>
-                      <td className="border border-black p-1.5 text-center font-mono">{r.kode_rombongan || '-'}</td>
+                      <td className="border border-black p-1.5 text-center tabular-nums">{r.kode_rombongan || '-'}</td>
                       <td className="border border-black p-1.5 text-left font-semibold">{r.nama_rombongan}</td>
                       <td className="border border-black p-1.5 text-center">{r.tgl_kunjungan || `${d}-${m}-${y}`}</td>
-                      <td className="border border-black p-1.5 text-right font-mono">{(r.terdaftar_anak ?? r.masuk_anak ?? 0).toLocaleString('id-ID')}</td>
-                      <td className="border border-black p-1.5 text-right font-mono">{(r.terdaftar_dewasa ?? r.masuk_dewasa ?? 0).toLocaleString('id-ID')}</td>
-                      <td className="border border-black p-1.5 text-right font-mono font-bold">{(r.masuk_anak || 0).toLocaleString('id-ID')}</td>
-                      <td className="border border-black p-1.5 text-right font-mono font-bold">{(r.masuk_dewasa || 0).toLocaleString('id-ID')}</td>
-                      <td className="border border-black p-1.5 text-right font-mono font-bold">
+                      <td className="border border-black p-1.5 text-right tabular-nums">{(r.terdaftar_anak ?? r.masuk_anak ?? 0).toLocaleString('id-ID')}</td>
+                      <td className="border border-black p-1.5 text-right tabular-nums">{(r.terdaftar_dewasa ?? r.masuk_dewasa ?? 0).toLocaleString('id-ID')}</td>
+                      <td className="border border-black p-1.5 text-right tabular-nums font-bold">{(r.masuk_anak || 0).toLocaleString('id-ID')}</td>
+                      <td className="border border-black p-1.5 text-right tabular-nums font-bold">{(r.masuk_dewasa || 0).toLocaleString('id-ID')}</td>
+                      <td className="border border-black p-1.5 text-right tabular-nums font-bold">
                         {formatRp(r.pendapatan_rp || 0)}
                       </td>
                     </tr>
@@ -889,19 +903,19 @@ export default function FormatRekonChannelReport({
                 {/* Baris Total */}
                 <tr className="bg-gray-200 font-bold border-t-2 border-black text-black">
                   <td colSpan={6} className="border border-black p-2 text-center font-black">TOTAL</td>
-                  <td className="border border-black p-2 text-right font-mono">
+                  <td className="border border-black p-2 text-right tabular-nums">
                     {rombonganData.reduce((s, r) => s + (r.terdaftar_anak ?? r.masuk_anak ?? 0), 0).toLocaleString('id-ID')}
                   </td>
-                  <td className="border border-black p-2 text-right font-mono">
+                  <td className="border border-black p-2 text-right tabular-nums">
                     {rombonganData.reduce((s, r) => s + (r.terdaftar_dewasa ?? r.masuk_dewasa ?? 0), 0).toLocaleString('id-ID')}
                   </td>
-                  <td className="border border-black p-2 text-right font-mono">
+                  <td className="border border-black p-2 text-right tabular-nums">
                     {rombonganData.reduce((s, r) => s + (r.masuk_anak || 0), 0).toLocaleString('id-ID')}
                   </td>
-                  <td className="border border-black p-2 text-right font-mono">
+                  <td className="border border-black p-2 text-right tabular-nums">
                     {rombonganData.reduce((s, r) => s + (r.masuk_dewasa || 0), 0).toLocaleString('id-ID')}
                   </td>
-                  <td className="border border-black p-2 text-right font-mono font-black">
+                  <td className="border border-black p-2 text-right tabular-nums font-black">
                     Rp {formatRp(rombonganData.reduce((s, r) => s + (r.pendapatan_rp || 0), 0))}
                   </td>
                 </tr>
@@ -917,12 +931,19 @@ export default function FormatRekonChannelReport({
         /* =================================================================== */
         /* KONDISI 2: FORMAT STSU (LEMBAR 1) & BUKTI REKON (LEMBAR 2 LANDSCAPE)*/
         /* =================================================================== */
-        <div id="printable-area" className="rekon-channel-printable flex flex-col gap-10 print:block print:gap-0">
+        <div
+          id="printable-area"
+          style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
+          className="rekon-channel-printable flex flex-col gap-10 print:block print:gap-0"
+        >
 
           {/* ================================================================= */}
           {/* 📄 LEMBAR 1: FORM STSU RESMI KEDINASAN (PORTRAIT A4)               */}
           {/* ================================================================= */}
-          <div className="rekon-portrait-sheet bg-white p-6 sm:p-10 shadow-lg mx-auto border border-gray-200 text-black max-w-[210mm] w-full min-h-[297mm] relative print:max-w-none print:p-0 print:border-none print:shadow-none print:min-h-0">
+          <div
+            style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
+            className="rekon-portrait-sheet bg-white p-6 sm:p-10 shadow-lg mx-auto border border-gray-200 text-black max-w-[210mm] w-full min-h-[297mm] relative print:max-w-none print:p-0 print:border-none print:shadow-none print:min-h-0"
+          >
             {/* Header Dokumen */}
             <div className="flex justify-between items-start text-xs sm:text-sm font-bold tracking-tight">
               <div>
@@ -939,7 +960,7 @@ export default function FormatRekonChannelReport({
             <div className="mt-4 flex items-center text-xs font-semibold">
               <span className="w-10">No</span>
               <span className="mx-1">:</span>
-              <span className="font-mono">{computedStsuNo}</span>
+              <span className="tabular-nums">{computedStsuNo}</span>
             </div>
 
             <div className="my-2 border-t border-dashed border-black"></div>
@@ -964,9 +985,9 @@ export default function FormatRekonChannelReport({
                 const val = channelStsuData[it.no]?.nominal || 0;
                 return (
                   <div key={it.no} className="grid grid-cols-12 py-0.5 rekon-stsu-row">
-                    <div className="col-span-1 text-center font-mono">{it.no}.</div>
+                    <div className="col-span-1 text-center tabular-nums">{it.no}.</div>
                     <div className="col-span-8 truncate pr-2">{it.name}</div>
-                    <div className="col-span-3 flex justify-between font-mono">
+                    <div className="col-span-3 flex justify-between tabular-nums">
                       <span>Rp.</span>
                       <span className="font-semibold">{val > 0 ? formatRp(val) : '-'}</span>
                     </div>
@@ -985,9 +1006,9 @@ export default function FormatRekonChannelReport({
                 const val = channelStsuData[it.no]?.nominal || 0;
                 return (
                   <div key={it.no} className="grid grid-cols-12 py-0.5 rekon-stsu-row">
-                    <div className="col-span-1 text-center font-mono">{it.no}.</div>
+                    <div className="col-span-1 text-center tabular-nums">{it.no}.</div>
                     <div className="col-span-8 truncate pr-2">{it.name}</div>
-                    <div className="col-span-3 flex justify-between font-mono">
+                    <div className="col-span-3 flex justify-between tabular-nums">
                       <span>Rp.</span>
                       <span className="font-semibold">{val > 0 ? formatRp(val) : '-'}</span>
                     </div>
@@ -1002,7 +1023,7 @@ export default function FormatRekonChannelReport({
             <div className="grid grid-cols-12 text-xs font-bold py-1">
               <div className="col-span-1"></div>
               <div className="col-span-8 text-center font-extrabold">JUMLAH</div>
-              <div className="col-span-3 flex justify-between font-mono font-black text-sm">
+              <div className="col-span-3 flex justify-between tabular-nums font-black text-sm">
                 <span>Rp.</span>
                 <span>{channelTotalNominal > 0 ? formatRp(channelTotalNominal) : '-'}</span>
               </div>
@@ -1059,7 +1080,10 @@ export default function FormatRekonChannelReport({
           {/* ================================================================= */}
           {selectedChannel === 'OLD_GATE' ? (
             /* KHUSUS IWM OLD GATE: FORMAT ASLI DATA OLDGATE.PDF (REKAP PENDAPATAN PERLOKASI LANDSCAPE) */
-            <div className="bg-white p-6 sm:p-10 shadow-lg mx-auto border border-gray-200 text-black max-w-[297mm] w-full print-landscape-sheet print-landscape-lembar2 print:max-w-none print:p-0 print:border-none print:shadow-none">
+            <div
+              style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
+              className="bg-white p-6 sm:p-10 shadow-lg mx-auto border border-gray-200 text-black max-w-[297mm] w-full print-landscape-sheet print-landscape-lembar2 print:max-w-none print:p-0 print:border-none print:shadow-none"
+            >
               <div className="text-center mb-5 rekon-iwm-header">
                 <h2 className="font-bold text-base sm:text-lg uppercase tracking-wide text-black">
                   DATA PENGUNJUNG
@@ -1105,34 +1129,34 @@ export default function FormatRekonChannelReport({
                   <tbody>
                     {iwmPerlokasiRows.map((row) => (
                       <tr key={row.no} className="hover:bg-gray-50">
-                        <td className="border border-black px-2 py-1 text-center font-mono">
+                        <td className="border border-black px-2 py-1 text-center tabular-nums">
                           {row.no}
                         </td>
                         <td className="border border-black px-3 py-1 text-left">
                           {row.lokasi}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatRp(row.anak || 0)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatRp(row.dewasa || 0)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatRp(row.gol_i || 0)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatRp(row.gol_ii || 0)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatRp(row.gol_iii || 0)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatRp(row.motor || 0)}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatRp(row.sepeda || 0)}
                         </td>
-                        <td className="border border-black px-3 py-1 text-right font-mono">
+                        <td className="border border-black px-3 py-1 text-right tabular-nums">
                           {formatRp(row.total || 0)}
                         </td>
                       </tr>
@@ -1142,28 +1166,28 @@ export default function FormatRekonChannelReport({
                       <td colSpan={2} className="border border-black px-3 py-1.5 text-right font-bold">
                         Total
                       </td>
-                      <td className="border border-black px-2 py-1.5 text-right font-mono font-bold">
+                      <td className="border border-black px-2 py-1.5 text-right tabular-nums font-bold">
                         {formatRp(iwmPerlokasiTotals.anak)}
                       </td>
-                      <td className="border border-black px-2 py-1.5 text-right font-mono font-bold">
+                      <td className="border border-black px-2 py-1.5 text-right tabular-nums font-bold">
                         {formatRp(iwmPerlokasiTotals.dewasa)}
                       </td>
-                      <td className="border border-black px-2 py-1.5 text-right font-mono font-bold">
+                      <td className="border border-black px-2 py-1.5 text-right tabular-nums font-bold">
                         {formatRp(iwmPerlokasiTotals.gol_i)}
                       </td>
-                      <td className="border border-black px-2 py-1.5 text-right font-mono font-bold">
+                      <td className="border border-black px-2 py-1.5 text-right tabular-nums font-bold">
                         {formatRp(iwmPerlokasiTotals.gol_ii)}
                       </td>
-                      <td className="border border-black px-2 py-1.5 text-right font-mono font-bold">
+                      <td className="border border-black px-2 py-1.5 text-right tabular-nums font-bold">
                         {formatRp(iwmPerlokasiTotals.gol_iii)}
                       </td>
-                      <td className="border border-black px-2 py-1.5 text-right font-mono font-bold">
+                      <td className="border border-black px-2 py-1.5 text-right tabular-nums font-bold">
                         {formatRp(iwmPerlokasiTotals.motor)}
                       </td>
-                      <td className="border border-black px-2 py-1.5 text-right font-mono font-bold">
+                      <td className="border border-black px-2 py-1.5 text-right tabular-nums font-bold">
                         {formatRp(iwmPerlokasiTotals.sepeda)}
                       </td>
-                      <td className="border border-black px-3 py-1.5 text-right font-mono font-bold">
+                      <td className="border border-black px-3 py-1.5 text-right tabular-nums font-bold">
                         {formatRp(iwmPerlokasiTotals.total)}
                       </td>
                     </tr>
@@ -1191,22 +1215,22 @@ export default function FormatRekonChannelReport({
                       <td className="border border-gray-300 p-2 font-bold text-gray-800">
                         {activeSettlement.status || 'Total Transaksi Approve'}
                       </td>
-                      <td className="border border-gray-300 p-2 text-right font-mono font-black text-purple-800">
+                      <td className="border border-gray-300 p-2 text-right tabular-nums font-black text-purple-800">
                         {activeSettlement.jumlah_transaksi > 0
                           ? `${activeSettlement.jumlah_transaksi.toLocaleString('id-ID')} Transaksi`
                           : '-'}
                       </td>
-                      <td className="border border-gray-300 p-2 text-right font-mono font-bold text-emerald-800">
+                      <td className="border border-gray-300 p-2 text-right tabular-nums font-bold text-emerald-800">
                         {(activeSettlement.pengunjung_anak || activeSettlement.pengunjung_dewasa)
                           ? `${((activeSettlement.pengunjung_anak || 0) + (activeSettlement.pengunjung_dewasa || 0)).toLocaleString('id-ID')} (${activeSettlement.pengunjung_anak || 0} ank / ${activeSettlement.pengunjung_dewasa || 0} dws)`
                           : '-'}
                       </td>
-                      <td className="border border-gray-300 p-2 text-right font-mono font-bold text-indigo-800">
+                      <td className="border border-gray-300 p-2 text-right tabular-nums font-bold text-indigo-800">
                         {activeSettlement.jumlah_kendaraan > 0
                           ? `${activeSettlement.jumlah_kendaraan.toLocaleString('id-ID')} Unit`
                           : '-'}
                       </td>
-                      <td className="border border-gray-300 p-2 text-right font-mono font-black text-green-700">
+                      <td className="border border-gray-300 p-2 text-right tabular-nums font-black text-green-700">
                         {(activeSettlement.nominal || channelTotalNominal) > 0
                           ? `Rp ${formatRp(activeSettlement.nominal || channelTotalNominal)}`
                           : '-'}
@@ -1227,7 +1251,10 @@ export default function FormatRekonChannelReport({
             </div>
           ) : (
             /* KHUSUS 3A (NEW GATE, TVM, TIKET ONLINE): FORMAT ASLI PDF SISTEM 3A (SEMUA 16 BARIS TERMASUK 0) */
-            <div className="bg-white p-6 sm:p-10 shadow-lg mx-auto border border-gray-200 text-black max-w-[297mm] w-full print-landscape-sheet print-landscape-lembar2 print:max-w-none print:p-0 print:border-none print:shadow-none">
+            <div
+              style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
+              className="bg-white p-6 sm:p-10 shadow-lg mx-auto border border-gray-200 text-black max-w-[297mm] w-full print-landscape-sheet print-landscape-lembar2 print:max-w-none print:p-0 print:border-none print:shadow-none"
+            >
               {/* Header Banner Landscape sesuai PDF 3A */}
               <div className="bg-[#5B6BE1] text-white px-4 py-2.5 text-center rekon-banner">
                 <h3 className="font-bold text-sm sm:text-base tracking-wide uppercase">
@@ -1256,10 +1283,10 @@ export default function FormatRekonChannelReport({
                         <td className="border border-black px-2 py-1 text-left whitespace-nowrap">{r.merchant}</td>
                         <td className="border border-black px-2 py-1 text-left">{r.location}</td>
                         <td className="border border-black px-2 py-1 text-left">{r.ticket}</td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {(r.qty || 0).toLocaleString('id-ID')}
                         </td>
-                        <td className="border border-black px-2 py-1 text-right font-mono">
+                        <td className="border border-black px-2 py-1 text-right tabular-nums">
                           {formatRp(r.nominal || 0)}
                         </td>
                       </tr>
@@ -1269,10 +1296,10 @@ export default function FormatRekonChannelReport({
                       <td colSpan={3} className="border border-black px-2 py-1.5 text-center font-bold uppercase">
                         TOTAL
                       </td>
-                      <td className="border border-black px-2 py-1.5 text-right font-mono font-bold">
+                      <td className="border border-black px-2 py-1.5 text-right tabular-nums font-bold">
                         {rekon3aTotals.qty.toLocaleString('id-ID')}
                       </td>
-                      <td className="border border-black px-2 py-1.5 text-right font-mono font-bold">
+                      <td className="border border-black px-2 py-1.5 text-right tabular-nums font-bold">
                         {formatRp(rekon3aTotals.nominal)}
                       </td>
                     </tr>
@@ -1298,19 +1325,19 @@ export default function FormatRekonChannelReport({
                       <td className="border border-black px-2 py-1 text-left">
                         {selectedChannel}
                       </td>
-                      <td className="border border-black px-2 py-1 text-right font-mono">
+                      <td className="border border-black px-2 py-1 text-right tabular-nums">
                         {Number(channelSummaryData?.transactionQty || 0).toLocaleString('id-ID')}
                       </td>
-                      <td className="border border-black px-2 py-1 text-right font-mono">
+                      <td className="border border-black px-2 py-1 text-right tabular-nums">
                         {formatRp(channelSummaryData?.totalNominal || rekon3aTotals.nominal || channelTotalNominal)}
                       </td>
                     </tr>
                     <tr className="bg-[#D1D5DB] font-bold">
                       <td className="border border-black px-2 py-1.5 text-center font-bold uppercase">TOTAL</td>
-                      <td className="border border-black px-2 py-1.5 text-right font-mono font-bold">
+                      <td className="border border-black px-2 py-1.5 text-right tabular-nums font-bold">
                         {Number(channelSummaryData?.transactionQty || 0).toLocaleString('id-ID')}
                       </td>
-                      <td className="border border-black px-2 py-1.5 text-right font-mono font-bold">
+                      <td className="border border-black px-2 py-1.5 text-right tabular-nums font-bold">
                         {formatRp(channelSummaryData?.totalNominal || rekon3aTotals.nominal || channelTotalNominal)}
                       </td>
                     </tr>
