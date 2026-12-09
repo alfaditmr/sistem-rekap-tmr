@@ -2436,10 +2436,16 @@ export default function App() {
 
   const currentReport = useMemo(() => {
     const typeData = (allReports[reportDate] || {})[activeTypeKey] || {};
-    return { sequence: typeData.sequence || '', signatureDate: typeData.signatureDate || reportDate, activeItems: Array.isArray(typeData.activeItems) ? typeData.activeItems : [], formData: typeData.formData || {} };
+    return {
+      sequence: typeData.sequence || '',
+      signatureDate: typeData.signatureDate || reportDate,
+      signatureOverride: typeData.signatureOverride || null,
+      activeItems: Array.isArray(typeData.activeItems) ? typeData.activeItems : [],
+      formData: typeData.formData || {}
+    };
   }, [allReports, reportDate, activeTypeKey]);
 
-  const updateCurrentReport = (updater) => {
+  const updateCurrentReport = (updater, options = {}) => {
     if (isMonthClosed(reportDate)) {
       showToast('Periode bulan ini telah TUTUP BUKU. Perubahan data dikunci.');
       return;
@@ -2449,7 +2455,34 @@ export default function App() {
     const typeData = dayData[activeTypeKey] || { sequence: '', signatureDate: reportDate, activeItems: [], formData: {} };
     const updatedTypeData = typeof updater === 'function' ? updater(typeData) : { ...typeData, ...updater };
     const newReports = { ...baseReports, [reportDate]: { ...dayData, [activeTypeKey]: updatedTypeData } };
-    saveState({ allReports: newReports }, { immediate: false });
+    saveState({ allReports: newReports }, { immediate: Boolean(options.immediate), showToastMessage: options.showToastMessage || null });
+  };
+
+  const handleSignatureOverrideChange = (overrideObj) => {
+    const hasLeft = overrideObj?.left && (overrideObj.left.role || overrideObj.left.name || overrideObj.left.nip);
+    const hasRight = overrideObj?.right && (overrideObj.right.role || overrideObj.right.name || overrideObj.right.nip);
+    const cleanOverride = (hasLeft || hasRight) ? {
+      ...(hasLeft ? { left: overrideObj.left } : {}),
+      ...(hasRight ? { right: overrideObj.right } : {})
+    } : null;
+
+    updateCurrentReport(
+      (prev) => {
+        const next = { ...prev };
+        if (cleanOverride) {
+          next.signatureOverride = cleanOverride;
+        } else {
+          delete next.signatureOverride;
+        }
+        return next;
+      },
+      {
+        immediate: true,
+        showToastMessage: cleanOverride
+          ? 'Penandatangan khusus (Plh.) untuk dokumen ini berhasil disimpan!'
+          : 'Penandatangan dokumen dikembalikan ke Pejabat Definitif / Jadwal Plh.'
+      }
+    );
   };
 
   const handleUpdateRekonRow = (dateStr, isSusulan, susulanKeys, field, value, docTypeKey = 'utama') => {
@@ -3453,8 +3486,14 @@ export default function App() {
     }
   };
 
-  const handleUpdateSignatures = (newSigs) => {
-    saveState({ signatures: newSigs }, { immediate: false });
+  const handleUpdateSignatures = (newSigs, opts = {}) => {
+    saveState(
+      { signatures: newSigs },
+      {
+        immediate: Boolean(opts?.immediate),
+        showToastMessage: opts?.immediate ? 'Pengaturan pejabat penandatangan / Jadwal Plh. berhasil disimpan!' : null
+      }
+    );
   };
 
 
@@ -4871,6 +4910,7 @@ export default function App() {
                   activeLainIndex={activeLainIndex}
                   handleSequenceChange={handleSequenceChange}
                   handleSignatureDateChange={handleSignatureDateChange}
+                  handleSignatureOverrideChange={handleSignatureOverrideChange}
                   isMonthClosed={isMonthClosed(reportDate)}
                 />
               </ErrorBoundary>

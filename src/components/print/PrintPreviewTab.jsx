@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { FileText, Printer, RefreshCw, Download, FileSpreadsheet } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { FileText, Printer, RefreshCw, Download, FileSpreadsheet, UserCheck, Edit, RotateCcw, Lock, X } from 'lucide-react';
 import DraggableElement from './DraggableElement';
 import FormatPemasaranReport from './FormatPemasaranReport';
 import FormatDinasStsuReport from './FormatDinasStsuReport';
@@ -13,6 +13,7 @@ import {
   formatTanggalTtd,
   getActiveItemKey
 } from '../../utils/formatters';
+import { resolveEffectiveSignatures, DEFAULT_SIGNATURES } from '../../utils/signatureResolver';
 
 /**
  * Komponen Tab Print & Download Laporan STSU
@@ -44,9 +45,93 @@ export default function PrintPreviewTab({
   activeLainIndex = 1,
   handleSequenceChange,
   handleSignatureDateChange,
+  handleSignatureOverrideChange,
   isMonthClosed = false
 }) {
   const [reportFormat, setReportFormat] = useState(() => (printMode === 'ncr' ? 'ncr' : 'pemasaran'));
+  const [showTtdEditor, setShowTtdEditor] = useState(false);
+
+  const effectiveTargetDate = currentReport.signatureDate || reportDate || '';
+
+  const effectiveSignatures = useMemo(
+    () =>
+      resolveEffectiveSignatures({
+        signatures,
+        targetDate: effectiveTargetDate,
+        docOverride: currentReport.signatureOverride || null
+      }),
+    [signatures, effectiveTargetDate, currentReport.signatureOverride]
+  );
+
+  const [overrideDraft, setOverrideDraft] = useState({
+    useLeft: false,
+    leftRole: '',
+    leftName: '',
+    leftNip: '',
+    leftNote: '',
+    useRight: false,
+    rightRole: '',
+    rightName: '',
+    rightNip: '',
+    rightNote: ''
+  });
+
+  // Tutup panel editor saat ganti tanggal / jenis dokumen
+  useEffect(() => {
+    setShowTtdEditor(false);
+  }, [reportDate, activeType, activeLainIndex]);
+
+  const openTtdEditor = () => {
+    if (isMonthClosed) return;
+    const ovr = currentReport.signatureOverride || {};
+    const hasLeft = Boolean(ovr.left && (ovr.left.role || ovr.left.name || ovr.left.nip));
+    const hasRight = Boolean(ovr.right && (ovr.right.role || ovr.right.name || ovr.right.nip));
+    const baseLeftRole = signatures?.leftRole || DEFAULT_SIGNATURES.leftRole;
+    const baseRightRole = signatures?.rightRole || DEFAULT_SIGNATURES.rightRole;
+    setOverrideDraft({
+      useLeft: hasLeft,
+      leftRole: hasLeft ? (ovr.left.role || '') : (/^plh\.?\s/i.test(baseLeftRole) ? baseLeftRole : `Plh. ${baseLeftRole}`),
+      leftName: hasLeft ? (ovr.left.name || '') : '',
+      leftNip: hasLeft ? (ovr.left.nip || '') : '',
+      leftNote: hasLeft ? (ovr.left.note || '') : '',
+      useRight: hasRight,
+      rightRole: hasRight ? (ovr.right.role || '') : (/^plh\.?\s/i.test(baseRightRole) ? baseRightRole : `Plh. ${baseRightRole}`),
+      rightName: hasRight ? (ovr.right.name || '') : '',
+      rightNip: hasRight ? (ovr.right.nip || '') : '',
+      rightNote: hasRight ? (ovr.right.note || '') : ''
+    });
+    setShowTtdEditor(true);
+  };
+
+  const handleSaveDocOverride = (e) => {
+    e.preventDefault();
+    if (isMonthClosed || !handleSignatureOverrideChange) return;
+    const payload = {};
+    if (overrideDraft.useLeft && (overrideDraft.leftRole.trim() || overrideDraft.leftName.trim() || overrideDraft.leftNip.trim())) {
+      payload.left = {
+        role: overrideDraft.leftRole.trim(),
+        name: overrideDraft.leftName.trim(),
+        nip: overrideDraft.leftNip.trim(),
+        note: overrideDraft.leftNote.trim()
+      };
+    }
+    if (overrideDraft.useRight && (overrideDraft.rightRole.trim() || overrideDraft.rightName.trim() || overrideDraft.rightNip.trim())) {
+      payload.right = {
+        role: overrideDraft.rightRole.trim(),
+        name: overrideDraft.rightName.trim(),
+        nip: overrideDraft.rightNip.trim(),
+        note: overrideDraft.rightNote.trim()
+      };
+    }
+    handleSignatureOverrideChange(Object.keys(payload).length > 0 ? payload : null);
+    setShowTtdEditor(false);
+  };
+
+  const handleResetDocOverride = () => {
+    if (isMonthClosed || !handleSignatureOverrideChange) return;
+    handleSignatureOverrideChange(null);
+    setShowTtdEditor(false);
+  };
 
   // Sinkronisasi reportFormat saat printMode berubah dari luar
   useEffect(() => {
@@ -241,6 +326,193 @@ export default function PrintPreviewTab({
           </div>
         </div>
 
+        {/* BAR STATUS PENANDATANGAN AKTIF & AKSES CEPAT PLH. */}
+        <div
+          className={`rounded-xl border px-3.5 py-2.5 shadow-2xs transition-all ${
+            effectiveSignatures._meta?.hasPlh
+              ? 'bg-amber-50/90 border-amber-300'
+              : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+              <span className="font-black text-slate-700 flex items-center gap-1.5">
+                <UserCheck size={14} className={effectiveSignatures._meta?.hasPlh ? 'text-amber-600' : 'text-emerald-600'} />
+                Penandatangan ({effectiveTargetDate ? formatTanggalTtd(effectiveTargetDate) : '-'}):
+              </span>
+              <span className="inline-flex items-center gap-1 text-slate-700">
+                <span className="text-[10px] font-bold uppercase text-slate-400">Kiri:</span>
+                <span className="font-bold text-slate-900">{safeString(effectiveSignatures.leftName)}</span>
+                <span className="text-[10px] text-slate-500">(NIP {safeString(effectiveSignatures.leftNip)})</span>
+                {effectiveSignatures._meta?.leftSource === 'override' ? (
+                  <span className="text-[10px] font-black bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded-full">Plh. Dokumen Ini</span>
+                ) : effectiveSignatures._meta?.leftSource === 'schedule' ? (
+                  <span className="text-[10px] font-black bg-amber-200 text-amber-900 px-1.5 py-0.5 rounded-full">Plh. Jadwal</span>
+                ) : (
+                  <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full">Definitif</span>
+                )}
+              </span>
+              <span className="inline-flex items-center gap-1 text-slate-700">
+                <span className="text-[10px] font-bold uppercase text-slate-400">Kanan:</span>
+                <span className="font-bold text-slate-900">{safeString(effectiveSignatures.rightName)}</span>
+                <span className="text-[10px] text-slate-500">(NIP {safeString(effectiveSignatures.rightNip)})</span>
+                {effectiveSignatures._meta?.rightSource === 'override' ? (
+                  <span className="text-[10px] font-black bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded-full">Plh. Dokumen Ini</span>
+                ) : effectiveSignatures._meta?.rightSource === 'schedule' ? (
+                  <span className="text-[10px] font-black bg-amber-200 text-amber-900 px-1.5 py-0.5 rounded-full">Plh. Jadwal</span>
+                ) : (
+                  <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full">Definitif</span>
+                )}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {currentReport.signatureOverride && !isMonthClosed && (
+                <button
+                  type="button"
+                  onClick={handleResetDocOverride}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-gray-300 bg-white text-gray-600 hover:bg-gray-100 flex items-center gap-1"
+                  title="Kembalikan penandatangan ke Master Definitif / Jadwal Plh."
+                >
+                  <RotateCcw size={11} /> Reset
+                </button>
+              )}
+              {isMonthClosed ? (
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 bg-indigo-100 px-2.5 py-1 rounded-lg">
+                  <Lock size={11} /> Tutup Buku
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => (showTtdEditor ? setShowTtdEditor(false) : openTtdEditor())}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-amber-300 bg-white text-amber-800 hover:bg-amber-100 flex items-center gap-1 transition-colors"
+                >
+                  {showTtdEditor ? <X size={12} /> : <Edit size={11} />}
+                  {showTtdEditor ? 'Tutup' : 'Sesuaikan TTD / Plh.'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {showTtdEditor && !isMonthClosed && (
+            <form onSubmit={handleSaveDocOverride} className="mt-3 pt-3 border-t border-amber-200 space-y-3">
+              <div className="text-[11px] text-amber-900">
+                Pengaturan di bawah hanya berlaku <strong>khusus untuk dokumen tanggal ini</strong> (untuk cuti/tugas luar beberapa hari sekaligus, gunakan <strong>Master → Pejabat Penandatangan → Jadwal Plh.</strong>).
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {/* PIHAK KIRI OVERRIDE */}
+                <div className="bg-white rounded-lg border border-gray-200 p-3 space-y-2">
+                  <label className="flex items-center gap-2 text-xs font-bold text-gray-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={overrideDraft.useLeft}
+                      onChange={(e) => setOverrideDraft((p) => ({ ...p, useLeft: e.target.checked }))}
+                      className="rounded border-gray-300 text-amber-600 focus:ring-amber-500"
+                    />
+                    Ganti / Plh. Pihak Kiri (Kepala Seksi / Penyetor)
+                  </label>
+                  {overrideDraft.useLeft && (
+                    <div className="space-y-2 pt-1">
+                      <input
+                        type="text"
+                        placeholder="Jabatan (cth: Plh. Kepala Seksi Pelayanan dan Informasi)"
+                        value={overrideDraft.leftRole}
+                        onChange={(e) => setOverrideDraft((p) => ({ ...p, leftRole: e.target.value }))}
+                        className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs outline-none focus:border-amber-500"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Nama Lengkap & Gelar Plh."
+                        value={overrideDraft.leftName}
+                        onChange={(e) => setOverrideDraft((p) => ({ ...p, leftName: e.target.value }))}
+                        className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs font-bold outline-none focus:border-amber-500"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          placeholder="NIP Plh."
+                          value={overrideDraft.leftNip}
+                          onChange={(e) => setOverrideDraft((p) => ({ ...p, leftNip: e.target.value }))}
+                          className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs outline-none focus:border-amber-500"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Ket. (Cuti / Tugas Luar)"
+                          value={overrideDraft.leftNote}
+                          onChange={(e) => setOverrideDraft((p) => ({ ...p, leftNote: e.target.value }))}
+                          className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs outline-none focus:border-amber-500"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* PIHAK KANAN OVERRIDE */}
+                <div className="bg-white rounded-lg border border-gray-200 p-3 space-y-2">
+                  <label className="flex items-center gap-2 text-xs font-bold text-gray-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={overrideDraft.useRight}
+                      onChange={(e) => setOverrideDraft((p) => ({ ...p, useRight: e.target.checked }))}
+                      className="rounded border-gray-300 text-amber-600 focus:ring-amber-500"
+                    />
+                    Ganti / Plh. Pihak Kanan (Bendahara Penerimaan)
+                  </label>
+                  {overrideDraft.useRight && (
+                    <div className="space-y-2 pt-1">
+                      <input
+                        type="text"
+                        placeholder="Jabatan (cth: Plh. Bendahara Penerimaan)"
+                        value={overrideDraft.rightRole}
+                        onChange={(e) => setOverrideDraft((p) => ({ ...p, rightRole: e.target.value }))}
+                        className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs outline-none focus:border-amber-500"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Nama Lengkap & Gelar Plh."
+                        value={overrideDraft.rightName}
+                        onChange={(e) => setOverrideDraft((p) => ({ ...p, rightName: e.target.value }))}
+                        className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs font-bold outline-none focus:border-amber-500"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          placeholder="NIP Plh."
+                          value={overrideDraft.rightNip}
+                          onChange={(e) => setOverrideDraft((p) => ({ ...p, rightNip: e.target.value }))}
+                          className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs outline-none focus:border-amber-500"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Ket. (Cuti / Tugas Luar)"
+                          value={overrideDraft.rightNote}
+                          onChange={(e) => setOverrideDraft((p) => ({ ...p, rightNote: e.target.value }))}
+                          className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-xs outline-none focus:border-amber-500"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowTtdEditor(false)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 bg-white border border-gray-300 hover:bg-gray-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 shadow-xs"
+                >
+                  Terapkan ke Dokumen Ini
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+
         {/* SUB-MENU PILIHAN KATEGORI KETIKA MODE CETAK NCR AKTIF */}
         {(printMode === 'ncr' || reportFormat === 'ncr') && (
           <div className="bg-purple-50/90 p-3.5 rounded-xl border border-purple-200 shadow-2xs animate-in fade-in">
@@ -289,7 +561,7 @@ export default function PrintPreviewTab({
             allReports={allReports}
             activeType={activeType}
             activeLainIndex={activeLainIndex}
-            signatures={signatures}
+            signatures={effectiveSignatures}
             onUpdateSequence={handleSequenceChange}
             onUpdateSignatureDate={handleSignatureDateChange}
             isMonthClosed={isMonthClosed}
@@ -301,7 +573,7 @@ export default function PrintPreviewTab({
             activeGroups={activeGroups}
             subtotals={subtotals}
             computedStsuNo={computedStsuNo}
-            signatures={signatures}
+            signatures={effectiveSignatures}
             activeType={activeType}
             onUpdateSequence={handleSequenceChange}
             onUpdateSignatureDate={handleSignatureDateChange}
@@ -313,7 +585,7 @@ export default function PrintPreviewTab({
             currentReport={currentReport}
             allReports={allReports}
             categories={categories}
-            signatures={signatures}
+            signatures={effectiveSignatures}
           />
         ) : (
           <div
@@ -405,17 +677,23 @@ export default function PrintPreviewTab({
               <div>
                 Mengetahui,
                 <br />
-                {safeString(signatures.leftRole)}
+                {safeString(effectiveSignatures.leftRole)}
               </div>
-              <div className="mt-28 font-bold underline">({safeString(signatures.leftName)})</div>
+              <div className="mt-28">
+                <div className="font-bold underline">({safeString(effectiveSignatures.leftName)})</div>
+                <div className="text-xs mt-0.5">NIP {safeString(effectiveSignatures.leftNip)}</div>
+              </div>
             </div>
             <div className="w-[45%] flex flex-col justify-between">
               <div>
-                {safeString(signatures.location)}, {formatTanggalTtd(currentReport.signatureDate)}
+                {safeString(effectiveSignatures.location)}, {formatTanggalTtd(currentReport.signatureDate)}
                 <br />
-                {safeString(signatures.rightRole)}
+                {safeString(effectiveSignatures.rightRole)}
               </div>
-              <div className="mt-24 font-bold underline">({safeString(signatures.rightName)})</div>
+              <div className="mt-24">
+                <div className="font-bold underline">({safeString(effectiveSignatures.rightName)})</div>
+                <div className="text-xs mt-0.5">NIP {safeString(effectiveSignatures.rightNip)}</div>
+              </div>
             </div>
           </div>
         </div>
@@ -508,16 +786,16 @@ export default function PrintPreviewTab({
                   </DraggableElement>
 
                   <DraggableElement defaultTop="130mm" defaultLeft="20mm" className="text-center w-[70mm]">
-                    <div className="font-bold underline text-sm tracking-wide">{safeString(signatures.leftName)}</div>
+                    <div className="font-bold underline text-sm tracking-wide">{safeString(effectiveSignatures.leftName)}</div>
                     <div className="text-xs mt-1">
-                      NIP. {signatures.leftNip ? safeString(signatures.leftNip) : '..............................'}
+                      NIP. {effectiveSignatures.leftNip ? safeString(effectiveSignatures.leftNip) : '..............................'}
                     </div>
                   </DraggableElement>
 
                   <DraggableElement defaultTop="130mm" defaultLeft="125mm" className="text-center w-[70mm]">
-                    <div className="font-bold underline text-sm tracking-wide">{safeString(signatures.rightName)}</div>
+                    <div className="font-bold underline text-sm tracking-wide">{safeString(effectiveSignatures.rightName)}</div>
                     <div className="text-xs mt-1">
-                      NIP. {signatures.rightNip ? safeString(signatures.rightNip) : '..............................'}
+                      NIP. {effectiveSignatures.rightNip ? safeString(effectiveSignatures.rightNip) : '..............................'}
                     </div>
                   </DraggableElement>
                 </>

@@ -29,7 +29,8 @@ import {
   FileText,
   Check
 } from 'lucide-react';
-import { safeString } from '../../utils/formatters';
+import { safeString, formatTanggalTtd, getLocalYMD } from '../../utils/formatters';
+import { DEFAULT_SIGNATURES, getClosedMonthsInRange } from '../../utils/signatureResolver';
 
 /**
  * Komponen Tab Pengaturan Master Menu Admin
@@ -64,6 +65,123 @@ export default function MasterSettingsTab({
   const [modalCloseMonth, setModalCloseMonth] = useState(null); // { monthKey, monthName }
   const [closeByInput, setCloseByInput] = useState('Bendahara Penerimaan');
   const [closeNoteInput, setCloseNoteInput] = useState('');
+
+  // State form Jadwal Plh. / Pejabat Pengganti Sementara
+  const todayYmd = getLocalYMD();
+  const buildDefaultPlhRole = (side) => {
+    const baseRole = side === 'right'
+      ? (signatures?.rightRole || DEFAULT_SIGNATURES.rightRole)
+      : (signatures?.leftRole || DEFAULT_SIGNATURES.leftRole);
+    return /^plh\.?\s/i.test(baseRole) ? baseRole : `Plh. ${baseRole}`;
+  };
+  const [plhForm, setPlhForm] = useState(() => ({
+    editingId: '',
+    side: 'left',
+    startDate: todayYmd,
+    endDate: todayYmd,
+    role: `Plh. ${signatures?.leftRole || DEFAULT_SIGNATURES.leftRole}`,
+    name: '',
+    nip: '',
+    note: ''
+  }));
+  const [plhError, setPlhError] = useState('');
+
+  const plhSchedules = useMemo(() => {
+    const list = Array.isArray(signatures?.plhSchedules) ? signatures.plhSchedules : [];
+    return [...list].sort((a, b) => String(b.startDate || '').localeCompare(String(a.startDate || '')));
+  }, [signatures?.plhSchedules]);
+
+  const resetPlhForm = (side = 'left') => {
+    setPlhForm({
+      editingId: '',
+      side,
+      startDate: getLocalYMD(),
+      endDate: getLocalYMD(),
+      role: buildDefaultPlhRole(side),
+      name: '',
+      nip: '',
+      note: ''
+    });
+    setPlhError('');
+  };
+
+  const handleSavePlhSchedule = (e) => {
+    e.preventDefault();
+    setPlhError('');
+    const sDate = (plhForm.startDate || '').trim();
+    const eDate = (plhForm.endDate || sDate).trim();
+    const roleVal = (plhForm.role || '').trim();
+    const nameVal = (plhForm.name || '').trim();
+    const nipVal = (plhForm.nip || '').trim();
+    const noteVal = (plhForm.note || '').trim();
+
+    if (!sDate || !eDate) {
+      setPlhError('Tanggal mulai dan tanggal selesai wajib diisi.');
+      return;
+    }
+    if (sDate > eDate) {
+      setPlhError('Tanggal mulai tidak boleh lebih besar dari tanggal selesai.');
+      return;
+    }
+    if (!roleVal || !nameVal) {
+      setPlhError('Jabatan Plh. dan Nama Lengkap Plh. wajib diisi.');
+      return;
+    }
+
+    const lockedMonths = getClosedMonthsInRange(sDate, eDate, closedMonths);
+    if (lockedMonths.length > 0) {
+      setPlhError(`Rentang tanggal menyentuh periode Tutup Buku (${lockedMonths.map(formatMonthName).join(', ')}). Periode terkunci tidak dapat diubah.`);
+      return;
+    }
+
+    const existingList = Array.isArray(signatures?.plhSchedules) ? signatures.plhSchedules : [];
+    const entry = {
+      id: plhForm.editingId || `plh_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      side: plhForm.side === 'right' ? 'right' : 'left',
+      startDate: sDate,
+      endDate: eDate,
+      role: roleVal,
+      name: nameVal,
+      nip: nipVal,
+      note: noteVal,
+      createdAt: plhForm.editingId
+        ? (existingList.find((x) => x.id === plhForm.editingId)?.createdAt || new Date().toISOString())
+        : new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
+    const nextSchedules = plhForm.editingId
+      ? existingList.map((x) => (x.id === plhForm.editingId ? entry : x))
+      : [entry, ...existingList];
+
+    setSignatures({ ...signatures, plhSchedules: nextSchedules }, { immediate: true });
+    resetPlhForm(plhForm.side);
+  };
+
+  const handleEditPlhSchedule = (sch) => {
+    const lockedMonths = getClosedMonthsInRange(sch.startDate, sch.endDate, closedMonths);
+    if (lockedMonths.length > 0) return;
+    setPlhForm({
+      editingId: sch.id,
+      side: sch.side === 'right' ? 'right' : 'left',
+      startDate: sch.startDate || '',
+      endDate: sch.endDate || sch.startDate || '',
+      role: sch.role || buildDefaultPlhRole(sch.side),
+      name: sch.name || '',
+      nip: sch.nip || '',
+      note: sch.note || ''
+    });
+    setPlhError('');
+  };
+
+  const handleDeletePlhSchedule = (sch) => {
+    const lockedMonths = getClosedMonthsInRange(sch.startDate, sch.endDate, closedMonths);
+    if (lockedMonths.length > 0) return;
+    const existingList = Array.isArray(signatures?.plhSchedules) ? signatures.plhSchedules : [];
+    const nextSchedules = existingList.filter((x) => x.id !== sch.id);
+    setSignatures({ ...signatures, plhSchedules: nextSchedules }, { immediate: true });
+    if (plhForm.editingId === sch.id) resetPlhForm();
+  };
 
   const fmt = (n) => (typeof formatRp === 'function' ? formatRp(n) : (Number(n) || 0).toLocaleString('id-ID'));
 
@@ -677,6 +795,7 @@ export default function MasterSettingsTab({
           )}
 
           {activeMasterMenu === 'pejabat' && (
+            <>
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
               <div className="flex justify-between items-center mb-4">
                 <h2 className="text-lg font-bold text-gray-800 flex items-center gap-2">
@@ -714,9 +833,10 @@ export default function MasterSettingsTab({
                     />
                   </div>
                   <div>
-                    <label className="text-xs text-gray-500 uppercase">NIP (Khusus Print NCR)</label>
+                    <label className="text-xs text-gray-500 uppercase">NIP</label>
                     <input
                       type="text"
+                      placeholder={DEFAULT_SIGNATURES.leftNip}
                       value={signatures.leftNip || ''}
                       onChange={(e) => setSignatures({ ...signatures, leftNip: e.target.value })}
                       className="w-full border border-gray-300 rounded p-2 text-sm mt-1 outline-none focus:border-blue-500"
@@ -753,9 +873,10 @@ export default function MasterSettingsTab({
                     />
                   </div>
                   <div>
-                    <label className="text-xs text-gray-500 uppercase">NIP (Khusus Print NCR)</label>
+                    <label className="text-xs text-gray-500 uppercase">NIP</label>
                     <input
                       type="text"
+                      placeholder={DEFAULT_SIGNATURES.rightNip}
                       value={signatures.rightNip || ''}
                       onChange={(e) => setSignatures({ ...signatures, rightNip: e.target.value })}
                       className="w-full border border-gray-300 rounded p-2 text-sm mt-1 outline-none focus:border-blue-500"
@@ -764,6 +885,223 @@ export default function MasterSettingsTab({
                 </div>
               </div>
             </div>
+
+            {/* JADWAL PLH. / PEJABAT PENGGANTI SEMENTARA (RENTANG TANGGAL) */}
+            <div className="bg-white rounded-xl shadow-sm border border-amber-200 p-5 mt-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4 pb-3 border-b border-amber-100">
+                <div>
+                  <h3 className="text-base font-bold text-gray-800 flex items-center gap-2">
+                    <Calendar size={18} className="text-amber-600" /> Jadwal Plh. / Pejabat Pengganti Sementara
+                  </h3>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    Otomatis menyesuaikan Jabatan, Nama, dan NIP pada seluruh format cetak STSU & laporan di rentang tanggal tertentu (Cuti / Tugas Luar) tanpa mengubah data tanggal lainnya.
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={handleSavePlhSchedule} className="bg-amber-50/60 border border-amber-200/80 rounded-xl p-4 space-y-3 mb-5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black uppercase tracking-wide text-amber-900">
+                    {plhForm.editingId ? 'Edit Jadwal Plh.' : '+ Tambah Jadwal Plh. Baru'}
+                  </span>
+                  {plhForm.editingId && (
+                    <button
+                      type="button"
+                      onClick={() => resetPlhForm()}
+                      className="text-xs font-bold text-gray-500 hover:text-gray-700 underline"
+                    >
+                      Batal Edit
+                    </button>
+                  )}
+                </div>
+
+                {plhError && (
+                  <div className="bg-red-50 border border-red-200 text-red-700 text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-2">
+                    <AlertCircle size={14} className="shrink-0" />
+                    <span>{plhError}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-600 uppercase">Pihak yang Digantikan</label>
+                    <select
+                      value={plhForm.side}
+                      onChange={(e) => {
+                        const nextSide = e.target.value === 'right' ? 'right' : 'left';
+                        setPlhForm((prev) => ({
+                          ...prev,
+                          side: nextSide,
+                          role: buildDefaultPlhRole(nextSide)
+                        }));
+                      }}
+                      className="w-full border border-gray-300 bg-white rounded-lg p-2 text-xs font-bold text-gray-800 mt-1 outline-none focus:border-amber-500"
+                    >
+                      <option value="left">Pihak Kiri (Kepala Seksi / Penyetor)</option>
+                      <option value="right">Pihak Kanan (Bendahara Penerimaan)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-600 uppercase">Tanggal Mulai Berlaku</label>
+                    <input
+                      type="date"
+                      value={plhForm.startDate}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setPlhForm((prev) => ({
+                          ...prev,
+                          startDate: val,
+                          endDate: prev.endDate && prev.endDate < val ? val : prev.endDate
+                        }));
+                      }}
+                      className="w-full border border-gray-300 bg-white rounded-lg p-2 text-xs font-bold text-gray-800 mt-1 outline-none focus:border-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-600 uppercase">Tanggal Selesai Berlaku</label>
+                    <input
+                      type="date"
+                      value={plhForm.endDate}
+                      min={plhForm.startDate || undefined}
+                      onChange={(e) => setPlhForm((prev) => ({ ...prev, endDate: e.target.value }))}
+                      className="w-full border border-gray-300 bg-white rounded-lg p-2 text-xs font-bold text-gray-800 mt-1 outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-600 uppercase">Jabatan Plh.</label>
+                    <input
+                      type="text"
+                      placeholder="Plh. Kepala Seksi Pelayanan dan Informasi"
+                      value={plhForm.role}
+                      onChange={(e) => setPlhForm((prev) => ({ ...prev, role: e.target.value }))}
+                      className="w-full border border-gray-300 bg-white rounded-lg p-2 text-xs text-gray-800 mt-1 outline-none focus:border-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-600 uppercase">Nama Lengkap & Gelar Plh.</label>
+                    <input
+                      type="text"
+                      placeholder="cth: Drs. Budi Santoso, M.Si."
+                      value={plhForm.name}
+                      onChange={(e) => setPlhForm((prev) => ({ ...prev, name: e.target.value }))}
+                      className="w-full border border-gray-300 bg-white rounded-lg p-2 text-xs font-bold text-gray-800 mt-1 outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-600 uppercase">NIP Plh.</label>
+                    <input
+                      type="text"
+                      placeholder="cth: 197805122006041005"
+                      value={plhForm.nip}
+                      onChange={(e) => setPlhForm((prev) => ({ ...prev, nip: e.target.value }))}
+                      className="w-full border border-gray-300 bg-white rounded-lg p-2 text-xs text-gray-800 mt-1 outline-none focus:border-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-600 uppercase">Keterangan (Opsional)</label>
+                    <input
+                      type="text"
+                      placeholder="cth: Cuti Tahunan / Tugas Luar"
+                      value={plhForm.note}
+                      onChange={(e) => setPlhForm((prev) => ({ ...prev, note: e.target.value }))}
+                      className="w-full border border-gray-300 bg-white rounded-lg p-2 text-xs text-gray-800 mt-1 outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="submit"
+                    className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-4 py-2 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
+                  >
+                    <Plus size={14} /> {plhForm.editingId ? 'Simpan Perubahan Jadwal Plh.' : 'Simpan Jadwal Plh.'}
+                  </button>
+                </div>
+              </form>
+
+              {/* DAFTAR JADWAL PLH TERSIMPAN */}
+              {plhSchedules.length === 0 ? (
+                <div className="text-center py-6 bg-gray-50 rounded-xl border border-dashed border-gray-200 text-xs text-gray-500">
+                  Belum ada jadwal Plh. tersimpan. Seluruh tanggal saat ini menggunakan Pejabat Definitif di atas.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {plhSchedules.map((sch) => {
+                    const lockedMonths = getClosedMonthsInRange(sch.startDate, sch.endDate, closedMonths);
+                    const isLocked = lockedMonths.length > 0;
+                    const isSameDay = sch.startDate === sch.endDate;
+                    return (
+                      <div
+                        key={sch.id}
+                        className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                          isLocked ? 'bg-indigo-50/40 border-indigo-200' : 'bg-white border-gray-200 hover:border-amber-300'
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                                sch.side === 'right'
+                                  ? 'bg-purple-100 text-purple-800'
+                                  : 'bg-blue-100 text-blue-800'
+                              }`}
+                            >
+                              {sch.side === 'right' ? 'Pihak Kanan (Bendahara)' : 'Pihak Kiri (Kasi / Penyetor)'}
+                            </span>
+                            <span className="text-xs font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">
+                              {isSameDay
+                                ? formatTanggalTtd(sch.startDate)
+                                : `${formatTanggalTtd(sch.startDate)} s/d ${formatTanggalTtd(sch.endDate)}`}
+                            </span>
+                            {isLocked && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded-full">
+                                <Lock size={10} /> Tutup Buku (Terkunci)
+                              </span>
+                            )}
+                            {sch.note && (
+                              <span className="text-[11px] text-gray-500 italic">• {safeString(sch.note)}</span>
+                            )}
+                          </div>
+                          <div className="text-xs text-gray-700">
+                            <span className="font-semibold">{safeString(sch.role)}</span> —{' '}
+                            <span className="font-bold text-gray-900">{safeString(sch.name)}</span>
+                            {sch.nip ? <span className="text-gray-500"> (NIP {safeString(sch.nip)})</span> : null}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={isLocked}
+                            onClick={() => handleEditPlhSchedule(sch)}
+                            className="px-2.5 py-1.5 text-xs font-bold rounded-lg border border-gray-200 text-gray-700 hover:bg-amber-50 hover:border-amber-300 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
+                            title={isLocked ? 'Periode sudah Tutup Buku' : 'Edit Jadwal Plh.'}
+                          >
+                            <Edit size={12} /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isLocked}
+                            onClick={() => handleDeletePlhSchedule(sch)}
+                            className="px-2.5 py-1.5 text-xs font-bold rounded-lg border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1"
+                            title={isLocked ? 'Periode sudah Tutup Buku' : 'Hapus Jadwal Plh.'}
+                          >
+                            <Trash size={12} /> Hapus
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            </>
           )}
 
           {activeMasterMenu === 'kategori' && (

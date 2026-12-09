@@ -58,6 +58,7 @@ import {
   matchMasterRekapRow,
   parseFormKeyToIds
 } from '../../utils/masterRekapOrder';
+import { resolveEffectiveSignatures } from '../../utils/signatureResolver';
 
 // 5 Kategori Laporan Utama (Mengacu Folder 'format laporan')
 const REPORT_CATEGORIES = [
@@ -142,6 +143,16 @@ export default function RekapExcelTab({
   const safeReportMonth = (excelReportMonth && typeof excelReportMonth === 'string' && excelReportMonth.includes('-'))
     ? excelReportMonth.trim()
     : getLocalYMD().substring(0, 7);
+
+  const effectiveSignatures = useMemo(
+    () =>
+      resolveEffectiveSignatures({
+        signatures,
+        targetDate: currentReport?.signatureDate || getLocalYMD(),
+        docOverride: currentReport?.signatureOverride || null
+      }),
+    [signatures, currentReport?.signatureDate, currentReport?.signatureOverride]
+  );
 
   // State Fitur Pelimpahan ke Pihak Bank (Rekon 1 & 2)
   const [showPelimpahanModal, setShowPelimpahanModal] = useState(false);
@@ -920,16 +931,16 @@ export default function RekapExcelTab({
     </tr>`;
     html += `<tr>
         <td colspan="${totalCols - 3}" style="border:none;"></td>
-        <td colspan="3" style="text-align:center; border:none; font-weight:bold; font-size: 12px;">${safeString(signatures.leftRole)}</td>
+        <td colspan="3" style="text-align:center; border:none; font-weight:bold; font-size: 12px;">${safeString(effectiveSignatures.leftRole)}</td>
     </tr>`;
     html += `<tr><td colspan="${totalCols}" style="border:none; height: 60px;"></td></tr>`;
     html += `<tr>
         <td colspan="${totalCols - 3}" style="border:none;"></td>
-        <td colspan="3" style="text-align:center; border:none; font-weight:bold; font-size: 12px; text-decoration:underline;">${safeString(signatures.leftName)}</td>
+        <td colspan="3" style="text-align:center; border:none; font-weight:bold; font-size: 12px; text-decoration:underline;">${safeString(effectiveSignatures.leftName)}</td>
     </tr>`;
     html += `<tr>
         <td colspan="${totalCols - 3}" style="border:none;"></td>
-        <td colspan="3" style="text-align:center; border:none; font-size: 12px;">NIP. ${safeString(signatures.leftNip)}</td>
+        <td colspan="3" style="text-align:center; border:none; font-size: 12px;">NIP. ${safeString(effectiveSignatures.leftNip)}</td>
     </tr>`;
 
     html += `</table></body></html>`;
@@ -1045,16 +1056,16 @@ export default function RekapExcelTab({
     </tr>`;
     html += `<tr>
         <td colspan="10" style="border:none;"></td>
-        <td colspan="5" style="text-align:center; border:none; font-weight:bold; font-size: 11px;">${safeString(signatures.leftRole)}</td>
+        <td colspan="5" style="text-align:center; border:none; font-weight:bold; font-size: 11px;">${safeString(effectiveSignatures.leftRole)}</td>
     </tr>`;
     html += `<tr><td colspan="15" style="border:none; height: 60px;"></td></tr>`;
     html += `<tr>
         <td colspan="10" style="border:none;"></td>
-        <td colspan="5" style="text-align:center; border:none; font-weight:bold; font-size: 11px; text-decoration:underline;">${safeString(signatures.leftName)}</td>
+        <td colspan="5" style="text-align:center; border:none; font-weight:bold; font-size: 11px; text-decoration:underline;">${safeString(effectiveSignatures.leftName)}</td>
     </tr>`;
     html += `<tr>
         <td colspan="10" style="border:none;"></td>
-        <td colspan="5" style="text-align:center; border:none; font-size: 11px;">NIP. ${safeString(signatures.leftNip)}</td>
+        <td colspan="5" style="text-align:center; border:none; font-size: 11px;">NIP. ${safeString(effectiveSignatures.leftNip)}</td>
     </tr>`;
 
     html += `</table></body></html>`;
@@ -1076,31 +1087,31 @@ export default function RekapExcelTab({
         handleDownloadExcel();
         break;
       case 'rekap_stsu':
-        exportStsuKasDaerahExcel(getStsuKasDaerahData(allReports, categories, safeReportMonth), signatures);
+        exportStsuKasDaerahExcel(getStsuKasDaerahData(allReports, categories, safeReportMonth), effectiveSignatures);
         break;
       case 'pengunjung_tmr':
-        exportPengunjungTmrExcel(getPengunjungTmrData(allReports, categories, safeReportMonth), signatures);
+        exportPengunjungTmrExcel(getPengunjungTmrData(allReports, categories, safeReportMonth), effectiveSignatures);
         break;
       case 'pengunjung_pps':
-        exportPusatPrimataExcel(getPusatPrimataData(allReports, categories, safeReportMonth), signatures);
+        exportPusatPrimataExcel(getPusatPrimataData(allReports, categories, safeReportMonth), effectiveSignatures);
         break;
       case 'pengunjung_tsa':
-        exportTamanSatwaAnakExcel(getTamanSatwaAnakData(allReports, categories, safeReportMonth), signatures);
+        exportTamanSatwaAnakExcel(getTamanSatwaAnakData(allReports, categories, safeReportMonth), effectiveSignatures);
         break;
       case 'eticketing':
-        exportEticketingExcel(getEticketingData(allReports, categories, safeReportMonth), signatures);
+        exportEticketingExcel(getEticketingData(allReports, categories, safeReportMonth), effectiveSignatures);
         break;
       case 'gate_report':
-        exportGateRevenueExcel(getGateRevenueData(allReports, categories, safeReportMonth), signatures);
+        exportGateRevenueExcel(getGateRevenueData(allReports, categories, safeReportMonth), effectiveSignatures);
         break;
       case 'rekap_transaksi_channel':
-        exportChannelTransactionRecapExcel(getChannelTransactionRecapData(allReports, categories, safeReportMonth), signatures);
+        exportChannelTransactionRecapExcel(getChannelTransactionRecapData(allReports, categories, safeReportMonth), effectiveSignatures);
         break;
       case 'pemakaian_tempat':
-        exportPemakaianTempatExcel(getPemakaianTempatData(allReports, categories, safeReportMonth, bankRows, apiData), signatures);
+        exportPemakaianTempatExcel(getPemakaianTempatData(allReports, categories, safeReportMonth, bankRows, apiData), effectiveSignatures);
         break;
       case 'rekap_promo':
-        exportPromoMediaExcel(getPromoMediaData(allReports, categories, safeReportMonth, bankRows, apiData), signatures);
+        exportPromoMediaExcel(getPromoMediaData(allReports, categories, safeReportMonth, bankRows, apiData), effectiveSignatures);
         break;
       case 'rekon_semua_channel':
         handleDownloadRekonSemuaChannelExcel();
@@ -1830,11 +1841,11 @@ export default function RekapExcelTab({
                     <div className="text-center flex flex-col justify-between min-w-[250px]">
                       <div>
                         <p className="mb-1">Jakarta, {formatTanggalTtd(currentReport.signatureDate)}</p>
-                        <p className="font-bold mt-2">{safeString(signatures.leftRole)}</p>
+                        <p className="font-bold mt-2">{safeString(effectiveSignatures.leftRole)}</p>
                       </div>
                       <div className="mt-20">
-                        <p className="font-bold underline">{safeString(signatures.leftName)}</p>
-                        <p>NIP. {safeString(signatures.leftNip)}</p>
+                        <p className="font-bold underline">{safeString(effectiveSignatures.leftName)}</p>
+                        <p>NIP. {safeString(effectiveSignatures.leftNip)}</p>
                       </div>
                     </div>
                   </div>
@@ -1962,11 +1973,11 @@ export default function RekapExcelTab({
                   <div className="text-center flex flex-col justify-between min-w-[250px]">
                     <div>
                       <p className="mb-1">Jakarta, {formatTanggalTtd(currentReport.signatureDate)}</p>
-                      <p className="font-bold mt-2">{safeString(signatures.leftRole)}</p>
+                      <p className="font-bold mt-2">{safeString(effectiveSignatures.leftRole)}</p>
                     </div>
                     <div className="mt-20">
-                      <p className="font-bold underline">{safeString(signatures.leftName)}</p>
-                      <p>NIP. {safeString(signatures.leftNip)}</p>
+                      <p className="font-bold underline">{safeString(effectiveSignatures.leftName)}</p>
+                      <p>NIP. {safeString(effectiveSignatures.leftNip)}</p>
                     </div>
                   </div>
                 </div>
