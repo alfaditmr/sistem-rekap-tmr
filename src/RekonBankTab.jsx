@@ -5,6 +5,7 @@ import {
   Filter, Trash2, Edit, RotateCcw, Zap, Sparkles, Calendar, ChevronLeft, ChevronRight, ListFilter, Check, Cloud, Lock 
 } from 'lucide-react';
 import MultiDateCalendar from './MultiDateCalendar';
+import { getGlobalApiDataCache } from './utils/reportDataHelper';
 
 export default function RekonBankTab({ 
   bankRows = [], 
@@ -40,21 +41,24 @@ export default function RekonBankTab({
   const [selectedBankDates, setSelectedBankDates] = useState([]);
   const [editModal, setEditModal] = useState({ isOpen: false, row: null, proof: '', proofUrl: '' });
   const [apiFilterStatus, setApiFilterStatus] = useState('all');
-  const [apiData, setApiData] = useState(() => {
-    try {
-      const saved = localStorage.getItem('tmr_apiData');
-      if (!saved) return [];
-      const parsed = JSON.parse(saved);
-      return Array.isArray(parsed) ? parsed.filter(isPaidApiItem) : [];
-    } catch(e) {
-      return [];
-    }
-  });
+  // Mulai kosong saat halaman Rekon Bank dibuka / di-refresh agar tidak memuat ribuan kartu API sekaligus.
+  // Pengguna dapat menarik data API per tanggal secara manual melalui tombol "Tarik Fasilitas" / "Tarik Promo".
+  const [apiData, setApiData] = useState([]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('tmr_apiData', JSON.stringify(apiData.filter(isPaidApiItem)));
-    } catch(e) {}
+  // Indeks fallback O(1) dari cache global API khusus untuk melengkapi link bukti transfer
+  // pada mutasi yang sudah dipasangkan (bila hanya tersimpan apiRefId), tanpa merender kartu API di layar.
+  const cachedApiById = useMemo(() => {
+    const map = new Map();
+    const cached = getGlobalApiDataCache();
+    if (Array.isArray(cached)) {
+      for (let i = 0; i < cached.length; i++) {
+        const a = cached[i];
+        if (a && a.id !== undefined && a.id !== null) {
+          map.set(String(a.id), a);
+        }
+      }
+    }
+    return map;
   }, [apiData]);
 
 
@@ -885,7 +889,9 @@ export default function RekonBankTab({
     }
     
     const cleanAllocations = splitModal.allocations.map(a => {
-      const matchedApi = apiData.find(d => String(d.id) === String(a.apiRefId));
+      const matchedApi = a.apiRefId
+        ? (apiData.find(d => String(d.id) === String(a.apiRefId)) || cachedApiById.get(String(a.apiRefId)))
+        : null;
       const proofUrl = a.proofUrl || matchedApi?.buktiTransferUrl || matchedApi?.buktiTransferDocUrl || matchedApi?.pksDriveUrl || matchedApi?.fileUrl || matchedApi?.url || '';
       return {
         ...a,
@@ -1641,9 +1647,12 @@ export default function RekonBankTab({
       <div className="text-xs text-indigo-700 bg-indigo-50/80 px-3.5 py-2.5 rounded-xl border border-indigo-100 font-medium flex flex-col gap-1.5 min-w-[210px] shadow-2xs">
         <span className="text-[11px] text-gray-500 font-normal">Telah dipasangkan dengan:</span>
         {uniqueDetails.map((detail, idx) => {
-          const apiItem = (row.apiRefId || detail.apiRefId) ? apiData.find(a => String(a.id) === String(row.apiRefId || detail.apiRefId)) : null;
+          const refId = row.apiRefId || detail.apiRefId;
+          const apiItem = refId
+            ? (apiData.find(a => String(a.id) === String(refId)) || cachedApiById.get(String(refId)) || null)
+            : null;
           // PENTING: Prioritas Utama adalah bukti mutasi baris ini (row.proofUrl atau row.linkedTo.proofUrl)
-          // agar jika data API dibersihkan atau ada transaksi lain, bukti mutasi ini TETAP MENETAP & TIDAK BERUBAH!
+          // agar jika data API kosong/dibersihkan atau ada transaksi lain, bukti mutasi ini TETAP MENETAP & TIDAK BERUBAH!
           const activeProof = row.proofUrl || row.linkedTo?.proofUrl || detail.proofUrl || apiItem?.buktiTransferUrl || apiItem?.buktiTransferDocUrl || apiItem?.pksDriveUrl || (row.transferProof && (row.transferProof.startsWith('http') || row.transferProof.startsWith('data:')) ? row.transferProof : '');
           return (
             <div key={idx} className="flex flex-col gap-1">
@@ -1883,7 +1892,7 @@ export default function RekonBankTab({
                 </button>
               </div>
             </div>
-            <button onClick={() => { setApiData([]); try { localStorage.removeItem('tmr_apiData'); } catch(e){} }} className="text-xs text-indigo-400 hover:text-rose-600 font-bold transition-colors self-end sm:self-auto">
+            <button onClick={() => setApiData([])} className="text-xs text-indigo-400 hover:text-rose-600 font-bold transition-colors self-end sm:self-auto">
               Bersihkan Data API
             </button>
           </div>
