@@ -59,6 +59,7 @@ import {
   parseFormKeyToIds
 } from '../../utils/masterRekapOrder';
 import { resolveEffectiveSignatures } from '../../utils/signatureResolver';
+import { isFotoSatwaText, isJuruFotoText } from '../../utils/stsuTemplates';
 
 // 5 Kategori Laporan Utama (Mengacu Folder 'format laporan')
 const REPORT_CATEGORIES = [
@@ -388,7 +389,7 @@ export default function RekapExcelTab({
       if (isEcarTarget) {
         match = cName.includes('ecar') || cName.includes('e-car') || cName.includes('mobil listrik');
       } else if (isFotoTarget) {
-        match = cName.includes('foto');
+        match = isFotoSatwaText(cName) && !isJuruFotoText(cName);
       } else if (isOldGateTarget && (cName.includes('old gate') || cName.includes('iwm'))) {
         match = true;
       } else if (isOnlineTarget && (cName.includes('online') || cName.includes('merchant'))) {
@@ -407,14 +408,19 @@ export default function RekapExcelTab({
     });
 
     // Helper pencocokan item atau key
-    const isItemMatch = (item, key = '', catNameStr = '') => {
+    const isItemMatch = (item, key = '', catNameStr = '', masterItemName = '') => {
+      if (isFotoTarget) {
+        const fotoCheckText = `${catNameStr} ${masterItemName} ${item?.name || ''} ${item?.itemNote || ''}`;
+        // Kecualikan transaksi Juru Foto / Pelayanan Pengambilan Foto dari Rekon Jasa Foto Satwa Jinak
+        if (isJuruFotoText(fotoCheckText) || /ambil_?foto|juru_?foto/i.test(key)) return false;
+        if (item && item.catId && matchingCatIds.has(item.catId)) return true;
+        if (/satwa_?foto/i.test(key)) return true;
+        return isFotoSatwaText(fotoCheckText);
+      }
       if (item && item.catId && matchingCatIds.has(item.catId)) return true;
-      const combined = `${catNameStr} ${item?.name || ''} ${item?.itemNote || ''} ${key}`.toLowerCase();
+      const combined = `${catNameStr} ${masterItemName} ${item?.name || ''} ${item?.itemNote || ''} ${key}`.toLowerCase();
       if (isEcarTarget) {
         return combined.includes('e-car') || combined.includes('ecar') || combined.includes('mobil listrik');
-      }
-      if (isFotoTarget) {
-        return combined.includes('foto');
       }
       if (matchingCatIds.size > 0 && item?.catId && matchingCatIds.has(item.catId)) return true;
       return combined.includes(lowerTarget);
@@ -458,6 +464,10 @@ export default function RekapExcelTab({
             if (!item) return;
             const cat = categories.find((c) => c.id === item.catId);
             const catNameStr = cat?.name || '';
+            const actualItemId = item.itemId || item.id || 'direct';
+            const masterItemName = actualItemId !== 'direct'
+              ? (cat?.items?.find((i) => i.id === actualItemId)?.name || '')
+              : '';
 
             const inputKey = getActiveItemKey(
               item.catId,
@@ -468,7 +478,7 @@ export default function RekapExcelTab({
               item.itemNote
             );
 
-            if (!isItemMatch(item, inputKey, catNameStr)) return;
+            if (!isItemMatch(item, inputKey, catNameStr, masterItemName)) return;
 
             processedKeys.add(inputKey);
             const val = Number(typeData.formData[inputKey]) || 0;
@@ -525,13 +535,19 @@ export default function RekapExcelTab({
           if (val <= 0) return;
 
           let catNameStr = '';
-          const parts = key.split('_');
-          if (parts.length >= 2 && parts[0] === 'cat') {
-            const cat = categories.find((c) => c.id === `${parts[0]}_${parts[1]}`);
-            if (cat) catNameStr = cat.name;
+          let masterItemName = '';
+          const parsedKey = parseFormKeyToIds(key, categories);
+          if (parsedKey.catId) {
+            const cat = categories.find((c) => c.id === parsedKey.catId);
+            if (cat) {
+              catNameStr = cat.name || '';
+              if (parsedKey.itemId && parsedKey.itemId !== 'direct') {
+                masterItemName = cat.items?.find((i) => i.id === parsedKey.itemId)?.name || '';
+              }
+            }
           }
 
-          if (!isItemMatch(null, key, catNameStr)) return;
+          if (!isItemMatch(null, key, catNameStr, masterItemName)) return;
 
           let transDate = docDateStr;
           const dateMatch = key.match(/_date_(\d{4}-\d{2}-\d{2})/);
