@@ -88,9 +88,27 @@ export const resolveRekonSusulanPlacement = ({
   const pelimpahanMonth = getMonthKeyFromYmd(cleanPelimpahan);
 
   const isOriginMonthClosed = Boolean(closedMonths && originMonth && closedMonths[originMonth]);
+  const isDocMonthClosed = Boolean(closedMonths && docMonth && closedMonths[docMonth]);
   const isCrossMonthFromOrigin = Boolean(originMonth && docMonth && originMonth !== docMonth);
 
-  if (isOriginMonthClosed && isCrossMonthFromOrigin) {
+  // Kasus A: Transaksi sudah dicatat di dokumen bulan lebih awal (mis. 10 November 2026,
+  // termasuk bila bulan tsb sudah Tutup Buku) dengan validDate di bulan berikutnya (mis. 01 Desember 2026
+  // sebagai tanggal validasi/masuk bank). Transaksi tetap dicatat di docDateStr (10 November 2026)
+  // dan TIDAK boleh muncul ulang di bulan berikutnya (1 Desember 2026).
+  if (isCrossMonthFromOrigin && (docMonth < originMonth || (isDocMonthClosed && !isOriginMonthClosed))) {
+    return {
+      targetDate: cleanDocDate,
+      isClosedOriginSusulan: false,
+      originDate: cleanDocDate,
+      closedOriginKeterangan: ''
+    };
+  }
+
+  // Kasus B: Transaksi susulan diinput di bulan lebih akhir (mis. 02/03 Desember 2026) untuk
+  // tanggal transaksi asal di bulan sebelumnya yang SUDAH TUTUP BUKU (mis. 10 November 2026).
+  // Bulan asal yang sudah tutup buku tidak boleh diubah; transaksi tetap dicatat pada tanggal
+  // masuknya uang di bulan berjalan dengan keterangan "Susulan tanggal DD Bulan YYYY".
+  if (isOriginMonthClosed && isCrossMonthFromOrigin && originMonth < docMonth) {
     const moneyInDate =
       cleanPelimpahan && pelimpahanMonth === docMonth
         ? cleanPelimpahan
