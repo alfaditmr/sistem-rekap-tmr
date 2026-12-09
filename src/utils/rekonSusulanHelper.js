@@ -1,0 +1,114 @@
+/**
+ * rekonSusulanHelper.js
+ * Menentukan penempatan baris & keterangan transaksi susulan pada laporan Rekonsiliasi Mitra.
+ *
+ * Aturan bisnis:
+ * - Jika transaksi adalah susulan (isSusulan = true) dengan tanggal asal (validDate) berada di bulan
+ *   yang SUDAH TUTUP BUKU (closedMonths[originMonth]) dan uang/dokumennya dicatat di bulan lain
+ *   (docMonth !== originMonth):
+ *     1. Bulan asal yang sudah tutup buku TIDAK diubah / TIDAK disisipi susulan tersebut.
+ *     2. Transaksi tetap dicatat di bulan & tanggal masuknya uang (rawPelimpahan jika masih berada
+ *        pada bulan dokumen yang sama, atau docDateStr sebagai fallback).
+ *     3. Keterangan menampilkan asal susulan: "Susulan tanggal DD Bulan YYYY"
+ *        (contoh: "Susulan tanggal 10 November 2026").
+ * - Untuk semua kasus lainnya (bulan asal belum tutup buku, atau susulan dalam bulan yang sama),
+ *   logic lama dipertahankan sepenuhnya tanpa perubahan.
+ */
+
+import { formatTanggalTtd } from './formatters';
+
+const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const BULAN_ID = [
+  '',
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember'
+];
+
+/**
+ * Mengambil kunci bulan YYYY-MM dari string tanggal YYYY-MM-DD.
+ */
+export const getMonthKeyFromYmd = (ymd = '') => {
+  const s = String(ymd || '').trim();
+  if (!YMD_RE.test(s)) return '';
+  return s.substring(0, 7);
+};
+
+/**
+ * Memformat tanggal YYYY-MM-DD menjadi "DD Bulan YYYY" (cth: "10 November 2026")
+ * secara stabil tanpa pergeseran timezone lokal.
+ */
+export const formatTanggalSusulanId = (ymd = '') => {
+  const s = String(ymd || '').trim();
+  if (!YMD_RE.test(s)) return formatTanggalTtd(s);
+  const [y, m, d] = s.split('-').map((n) => parseInt(n, 10));
+  const monthName = BULAN_ID[m] || '';
+  if (!monthName) return formatTanggalTtd(s);
+  return `${String(d).padStart(2, '0')} ${monthName} ${y}`;
+};
+
+/**
+ * Menentukan tanggal penempatan (targetDate) dan keterangan susulan lintas bulan tutup buku.
+ */
+export const resolveRekonSusulanPlacement = ({
+  isSusulan = false,
+  validDate = '',
+  itemDate = '',
+  docDateStr = '',
+  rawPelimpahan = '',
+  closedMonths = {}
+} = {}) => {
+  const cleanValidDate = YMD_RE.test(String(validDate || '').trim()) ? String(validDate).trim() : '';
+  const cleanItemDate = YMD_RE.test(String(itemDate || '').trim()) ? String(itemDate).trim() : '';
+  const cleanDocDate = YMD_RE.test(String(docDateStr || '').trim()) ? String(docDateStr).trim() : '';
+  const cleanPelimpahan = YMD_RE.test(String(rawPelimpahan || '').trim()) ? String(rawPelimpahan).trim() : '';
+
+  if (!isSusulan) {
+    return {
+      targetDate: cleanItemDate || cleanDocDate,
+      isClosedOriginSusulan: false,
+      originDate: cleanItemDate || cleanDocDate,
+      closedOriginKeterangan: ''
+    };
+  }
+
+  const originDate = cleanValidDate || cleanItemDate || cleanDocDate;
+  const originMonth = getMonthKeyFromYmd(originDate);
+  const docMonth = getMonthKeyFromYmd(cleanDocDate);
+  const pelimpahanMonth = getMonthKeyFromYmd(cleanPelimpahan);
+
+  const isOriginMonthClosed = Boolean(closedMonths && originMonth && closedMonths[originMonth]);
+  const isCrossMonthFromOrigin = Boolean(originMonth && docMonth && originMonth !== docMonth);
+
+  if (isOriginMonthClosed && isCrossMonthFromOrigin) {
+    const moneyInDate =
+      cleanPelimpahan && pelimpahanMonth === docMonth
+        ? cleanPelimpahan
+        : cleanDocDate || cleanPelimpahan;
+
+    return {
+      targetDate: moneyInDate,
+      isClosedOriginSusulan: true,
+      originDate,
+      closedOriginKeterangan: originDate ? `Susulan tanggal ${formatTanggalSusulanId(originDate)}` : 'Susulan'
+    };
+  }
+
+  // Logic standar (bulan asal belum tutup buku, atau susulan dalam bulan yang sama)
+  return {
+    targetDate: cleanItemDate || cleanValidDate || cleanDocDate,
+    isClosedOriginSusulan: false,
+    originDate,
+    closedOriginKeterangan: ''
+  };
+};

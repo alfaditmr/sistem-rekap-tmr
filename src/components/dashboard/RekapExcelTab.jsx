@@ -60,6 +60,7 @@ import {
 } from '../../utils/masterRekapOrder';
 import { resolveEffectiveSignatures } from '../../utils/signatureResolver';
 import { isFotoSatwaText, isJuruFotoText } from '../../utils/stsuTemplates';
+import { resolveRekonSusulanPlacement } from '../../utils/rekonSusulanHelper';
 
 // 5 Kategori Laporan Utama (Mengacu Folder 'format laporan')
 const REPORT_CATEGORIES = [
@@ -139,6 +140,7 @@ export default function RekapExcelTab({
   rekonOfficerName = '',
   currentReport = {},
   signatures = {},
+  closedMonths = {},
   handleUpdateRekonRow
 }) {
   const safeReportMonth = (excelReportMonth && typeof excelReportMonth === 'string' && excelReportMonth.includes('-'))
@@ -484,9 +486,6 @@ export default function RekapExcelTab({
             const val = Number(typeData.formData[inputKey]) || 0;
             if (val <= 0) return;
 
-            // Tanggal transaksi operasional (utamakan itemDate jika ada)
-            let transDate = item.itemDate || (item.isSusulan && item.validDate ? item.validDate : docDateStr);
-
             // Tanggal pelimpahan / masuk bank
             let rawPelimpahan = '';
             if (Array.isArray(item.bankAllocations) && item.bankAllocations.length > 0 && item.bankAllocations[0].bankDate) {
@@ -499,6 +498,18 @@ export default function RekapExcelTab({
               rawPelimpahan = docSigDate;
             }
 
+            // Penentuan tanggal penempatan: jika susulan berasal dari bulan yang sudah Tutup Buku,
+            // tetap catat di tanggal masuknya uang (tidak mengubah bulan yang sudah ditutup)
+            const placement = resolveRekonSusulanPlacement({
+              isSusulan: Boolean(item.isSusulan),
+              validDate: item.validDate || '',
+              itemDate: item.itemDate || '',
+              docDateStr,
+              rawPelimpahan,
+              closedMonths
+            });
+            const transDate = placement.targetDate;
+
             const rawOfficer =
               (item.isSusulan && typeData.susulanMeta?.[inputKey]?.rekonOfficer) ||
               typeData.rekonOfficer ||
@@ -507,18 +518,25 @@ export default function RekapExcelTab({
             // Masukkan ke slot hari yang sesuai dengan tanggal transaksinya
             if (dayMap[transDate]) {
               const slot = dayMap[transDate];
-              slot.docTypeKey = docTypeKey;
-              slot.docDateStr = docDateStr;
 
               if (item.isSusulan) {
+                if (!slot.docDateStr) {
+                  slot.docTypeKey = docTypeKey;
+                  slot.docDateStr = docDateStr;
+                }
                 slot.susulanList.push({
                   keys: [inputKey],
                   val,
-                  validDate: item.validDate || transDate,
+                  validDate: placement.originDate || item.validDate || transDate,
                   susSigDate: rawPelimpahan,
-                  susOfficer: rawOfficer
+                  susOfficer: rawOfficer,
+                  docDateStr,
+                  docTypeKey,
+                  closedOriginKeterangan: placement.closedOriginKeterangan || ''
                 });
               } else {
+                slot.docTypeKey = docTypeKey;
+                slot.docDateStr = docDateStr;
                 slot.dailyNominal += val;
                 if (!slot.rawPelimpahan) slot.rawPelimpahan = rawPelimpahan;
                 if (!slot.rawOfficer) slot.rawOfficer = rawOfficer;
@@ -549,29 +567,43 @@ export default function RekapExcelTab({
 
           if (!isItemMatch(null, key, catNameStr, masterItemName)) return;
 
-          let transDate = docDateStr;
           const dateMatch = key.match(/_date_(\d{4}-\d{2}-\d{2})/);
-          if (dateMatch) transDate = dateMatch[1];
-
           const isSus = key.includes('_susulan_');
           const susMatch = key.match(/_susulan_(\d{4}-\d{2}-\d{2})/);
-          if (isSus && susMatch) transDate = susMatch[1];
+          const susMeta = isSus ? (typeData.susulanMeta?.[key] || {}) : {};
+          const rawPelimpahanFallback = isSus ? (susMeta.signatureDate || docSigDate) : docSigDate;
+
+          const placement = resolveRekonSusulanPlacement({
+            isSusulan: isSus,
+            validDate: susMatch ? susMatch[1] : '',
+            itemDate: dateMatch ? dateMatch[1] : '',
+            docDateStr,
+            rawPelimpahan: rawPelimpahanFallback,
+            closedMonths
+          });
+          const transDate = placement.targetDate;
 
           if (dayMap[transDate]) {
             const slot = dayMap[transDate];
-            slot.docTypeKey = docTypeKey;
-            slot.docDateStr = docDateStr;
 
             if (isSus) {
-              const susMeta = typeData.susulanMeta?.[key] || {};
+              if (!slot.docDateStr) {
+                slot.docTypeKey = docTypeKey;
+                slot.docDateStr = docDateStr;
+              }
               slot.susulanList.push({
                 keys: [key],
                 val,
-                validDate: susMatch ? susMatch[1] : transDate,
-                susSigDate: susMeta.signatureDate || docSigDate,
-                susOfficer: susMeta.rekonOfficer || docOfficer
+                validDate: placement.originDate || (susMatch ? susMatch[1] : transDate),
+                susSigDate: rawPelimpahanFallback,
+                susOfficer: susMeta.rekonOfficer || docOfficer,
+                docDateStr,
+                docTypeKey,
+                closedOriginKeterangan: placement.closedOriginKeterangan || ''
               });
             } else {
+              slot.docTypeKey = docTypeKey;
+              slot.docDateStr = docDateStr;
               slot.dailyNominal += val;
               if (!slot.rawPelimpahan) slot.rawPelimpahan = docSigDate;
               if (!slot.rawOfficer) slot.rawOfficer = docOfficer;
@@ -659,7 +691,7 @@ export default function RekapExcelTab({
       // Sisipkan baris susulan jika ada
       slot.susulanList.forEach((sus) => {
         let susPelimpahan = '';
-        let susKet = '';
+        let susKet = sus.closedOriginKeterangan || '';
         const sRaw = sus.susSigDate || dateStr;
         const p = sRaw.split('-');
         if (p.length === 3) {
@@ -667,7 +699,9 @@ export default function RekapExcelTab({
           const sigYear = parseInt(p[0], 10);
           const sigMonth = parseInt(p[1], 10);
           if (sigYear > year || (sigYear === year && sigMonth > month)) {
-            susKet = 'Dilimpahkan di bulan berikutnya';
+            susKet = susKet
+              ? `${susKet} (Dilimpahkan di bulan berikutnya)`
+              : 'Dilimpahkan di bulan berikutnya';
           }
         }
 
@@ -676,8 +710,8 @@ export default function RekapExcelTab({
           hari: '',
           tanggal: '',
           dateStr: dateStr,
-          docDateStr: slot.docDateStr,
-          docTypeKey: slot.docTypeKey,
+          docDateStr: sus.docDateStr || slot.docDateStr,
+          docTypeKey: sus.docTypeKey || slot.docTypeKey,
           isSusulan: true,
           susulanKeys: sus.keys,
           trxQty: 0,
@@ -1198,7 +1232,7 @@ export default function RekapExcelTab({
         return generateRekonData(selectedReportType);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dashboardTab, selectedReportType, safeReportMonth, allReports, categories, bankRows, apiData, rekonOfficerName]);
+  }, [dashboardTab, selectedReportType, safeReportMonth, allReports, categories, bankRows, apiData, rekonOfficerName, closedMonths]);
 
   if (dashboardTab && dashboardTab !== 'rekap') return null;
 

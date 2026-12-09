@@ -4837,6 +4837,7 @@ export default function App() {
                   clearCurrentReport={clearCurrentReport}
                   handleForceSave={handleForceSave}
                   isMonthClosed={isMonthClosed(reportDate)}
+                  closedMonths={closedMonths}
                   closedInfo={(closedMonths || {})[getPartitionMonth(reportDate)]}
                   allReports={allReports}
                   categories={categories}
@@ -4955,6 +4956,7 @@ export default function App() {
                   rekonOfficerName={rekonOfficerName}
                   currentReport={currentReport}
                   signatures={signatures}
+                  closedMonths={closedMonths}
                   handleUpdateRekonRow={handleUpdateRekonRow}
                 />
               </ErrorBoundary>

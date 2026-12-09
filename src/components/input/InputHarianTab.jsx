@@ -30,6 +30,7 @@ import {
 } from '../../utils/formatters';
 import { checkTicketItemTarif } from '../../utils/transitValidation';
 import { getItemBankConnectionInfo, evaluateDayBankConnection } from '../../utils/bankConnectionStatus';
+import { getMonthKeyFromYmd, formatTanggalSusulanId } from '../../utils/rekonSusulanHelper';
 import FloatingBankStatusPanel, { ManualReconNoteModal } from './FloatingBankStatusPanel';
 
 /**
@@ -86,6 +87,7 @@ export default function InputHarianTab({
   handleForceSave,
   onViewDraftCetak,
   isMonthClosed = false,
+  closedMonths = {},
   closedInfo = null,
   allReports = {},
   categories = [],
@@ -455,22 +457,37 @@ export default function InputHarianTab({
             )}
           </div>
 
-          {activeType === 'utama' && isAddingSusulan && (
-            <div className="mb-4 p-3 bg-yellow-100/50 border border-yellow-200 rounded-lg flex items-center gap-3 animate-in fade-in zoom-in duration-200">
-              <AlertCircle size={18} className="text-yellow-600 shrink-0" />
-              <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2">
-                <span className="text-xs font-bold text-yellow-800 uppercase">
-                  Tanggal Validasi Susulan:
-                </span>
-                <input
-                  type="date"
-                  value={susulanValidDate}
-                  onChange={(e) => setSusulanValidDate(e.target.value)}
-                  className="border border-yellow-300 rounded p-1.5 text-sm outline-none focus:ring-2 focus:ring-yellow-500 bg-white"
-                />
+          {activeType === 'utama' && isAddingSusulan && (() => {
+            const susMonth = getMonthKeyFromYmd(susulanValidDate);
+            const curMonth = getMonthKeyFromYmd(reportDate);
+            const isSusOriginClosed = Boolean(susMonth && curMonth && susMonth !== curMonth && closedMonths && closedMonths[susMonth]);
+            return (
+              <div className="mb-4 p-3 bg-yellow-100/50 border border-yellow-200 rounded-lg space-y-2 animate-in fade-in zoom-in duration-200">
+                <div className="flex items-center gap-3">
+                  <AlertCircle size={18} className="text-yellow-600 shrink-0" />
+                  <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2">
+                    <span className="text-xs font-bold text-yellow-800 uppercase">
+                      Tanggal Validasi Susulan:
+                    </span>
+                    <input
+                      type="date"
+                      value={susulanValidDate}
+                      onChange={(e) => setSusulanValidDate(e.target.value)}
+                      className="border border-yellow-300 rounded p-1.5 text-sm outline-none focus:ring-2 focus:ring-yellow-500 bg-white"
+                    />
+                  </div>
+                </div>
+                {isSusOriginClosed && (
+                  <div className="flex items-start gap-2 text-xs text-indigo-900 bg-indigo-50 border border-indigo-200 rounded-md px-2.5 py-2">
+                    <Lock size={14} className="text-indigo-600 shrink-0 mt-0.5" />
+                    <span>
+                      Bulan asal (<strong>{formatTanggalSusulanId(susulanValidDate)}</strong>) sudah <strong>Tutup Buku</strong>. Transaksi tetap dicatat pada tanggal masuk uang (<strong>{formatTanggalSusulanId(reportDate)}</strong>) dengan keterangan <strong>&quot;Susulan tanggal {formatTanggalSusulanId(susulanValidDate)}&quot;</strong> tanpa mengubah laporan bulan yang sudah ditutup.
+                    </span>
+                  </div>
+                )}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {activeType === 'lain' && (
             <div className="mb-4 p-3 bg-purple-100/50 border border-purple-200 rounded-lg flex items-center gap-3 animate-in fade-in zoom-in duration-200">
