@@ -18,7 +18,7 @@
  */
 
 import { getGlobalApiDataCache } from './reportDataHelper';
-import { parseYmd, formatTanggalTtd } from './formatters';
+import { parseYmd, formatTanggalTtd, formatRp } from './formatters';
 
 const PEMANFAATAN_ASET_TITLE = ['RETRIBUSI PEMANFAATAN ASET DAERAH'];
 const PENGEMBANGAN_USAHA_TITLE = ['PENDAPATAN BLUD DARI PENGEMBANGAN USAHA'];
@@ -498,23 +498,17 @@ export const STSU_TEMPLATES = [
         ];
       }
 
-      const detailLines = [];
-      const seenEntries = new Set();
+      const entriesMap = new Map();
 
-      const pushTenantLines = (rawName, dateVal) => {
+      const addTenantEntry = (rawName, dateVal, rawAmount) => {
         const n = clean(rawName);
         const d = clean(dateVal);
+        const amt = Number(rawAmount || 0);
         const entryKey = `${n.toLowerCase()}||${d.toLowerCase()}`;
-        if (seenEntries.has(entryKey)) return;
-        seenEntries.add(entryKey);
-
-        if (n) {
-          detailLines.push(n);
-          if (d && !/tanggal|tgl|pemakaian/i.test(n)) {
-            detailLines.push(`Pemakaian tanggal ${d}`);
-          }
-        } else if (d) {
-          detailLines.push(`Pemakaian tanggal ${d}`);
+        if (entriesMap.has(entryKey)) {
+          entriesMap.get(entryKey).amount += amt;
+        } else {
+          entriesMap.set(entryKey, { name: n, date: d, amount: amt });
         }
       };
 
@@ -523,12 +517,31 @@ export const STSU_TEMPLATES = [
           it.allocations.forEach((alloc) => {
             const n = alloc.tenant || alloc.desc || it.note || (it.name && !/listrik/i.test(it.name) ? it.name : '');
             const d = alloc.itemDateText || it.itemDateText || fallbackDate;
-            pushTenantLines(n, d);
+            const allocAmt = Number(alloc.amount || 0) || (it.allocations.length === 1 ? Number(it.amount || 0) : 0);
+            addTenantEntry(n, d, allocAmt);
           });
         } else {
           const n = it.note || (it.name && !/listrik/i.test(it.name) ? it.name : '');
           const d = it.itemDateText || fallbackDate;
-          pushTenantLines(n, d);
+          addTenantEntry(n, d, Number(it.amount || 0));
+        }
+      });
+
+      const entries = Array.from(entriesMap.values());
+      const showPerEntryAmount = entries.length > 1;
+      const detailLines = [];
+
+      entries.forEach(({ name: n, date: d, amount: amt }) => {
+        const amtSuffix = showPerEntryAmount && amt > 0 && !/\brp\.?\s*[\d\.]+/i.test(n)
+          ? ` (Rp. ${formatRp(amt)})`
+          : '';
+        if (n) {
+          detailLines.push(`${n}${amtSuffix}`);
+          if (d && !/tanggal|tgl|pemakaian/i.test(n)) {
+            detailLines.push(`Pemakaian tanggal ${d}`);
+          }
+        } else if (d) {
+          detailLines.push(`Pemakaian tanggal ${d}${amtSuffix}`);
         }
       });
 
