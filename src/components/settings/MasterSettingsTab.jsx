@@ -81,8 +81,9 @@ export default function MasterSettingsTab({
     return `${months[mIdx] || m} ${y}`;
   };
 
-  // Kompilasi data bulanan dari allReports, bankRows, dan closedMonths
+  // Kompilasi data bulanan dari allReports, bankRows, dan closedMonths (hanya dihitung saat tab Master aktif)
   const monthDataList = useMemo(() => {
+    if (activeTab !== 'settings') return [];
     const map = {};
 
     // 1. Scan allReports (Hitung hari laporan & total penerimaan per bulan)
@@ -156,15 +157,17 @@ export default function MasterSettingsTab({
     }
 
     return Object.values(map).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
-  }, [allReports, bankRows, closedMonths]);
+  }, [activeTab, allReports, bankRows, closedMonths]);
 
   const totalAllRevenue = useMemo(() => {
+    if (activeTab !== 'settings') return 0;
     return monthDataList.reduce((acc, m) => acc + (m.totalRevenue || 0), 0);
-  }, [monthDataList]);
+  }, [activeTab, monthDataList]);
 
   const totalBankAmount = useMemo(() => {
+    if (activeTab !== 'settings') return 0;
     return (bankRows || []).reduce((acc, r) => acc + (Number(r?.amount) || 0), 0);
-  }, [bankRows]);
+  }, [activeTab, bankRows]);
 
   const [lastBackupInfo, setLastBackupInfo] = useState(() => {
     try {

@@ -1131,6 +1131,48 @@ export default function RekapExcelTab({
     };
   }, [selectedReportType]);
 
+  // Memoisasi agregasi laporan aktif agar tidak dihitung ulang saat modal/state UI lain berubah
+  const activeReportData = useMemo(() => {
+    if (dashboardTab && dashboardTab !== 'rekap') return null;
+    switch (selectedReportType) {
+      case 'rekapitulasi':
+        return generateExcelData();
+      case 'rekap_stsu':
+        return getStsuKasDaerahData(allReports, categories, safeReportMonth);
+      case 'pengunjung_tmr':
+        return getPengunjungTmrData(allReports, categories, safeReportMonth);
+      case 'pengunjung_pps':
+        return getPusatPrimataData(allReports, categories, safeReportMonth);
+      case 'pengunjung_tsa':
+        return getTamanSatwaAnakData(allReports, categories, safeReportMonth);
+      case 'eticketing':
+        return {
+          data: getEticketingData(allReports, categories, safeReportMonth),
+          channelData: getChannelTransactionRecapData(allReports, categories, safeReportMonth)
+        };
+      case 'gate_report':
+        return {
+          data: getGateRevenueData(allReports, categories, safeReportMonth),
+          channelData: getChannelTransactionRecapData(allReports, categories, safeReportMonth)
+        };
+      case 'rekap_transaksi_channel':
+        return getChannelTransactionRecapData(allReports, categories, safeReportMonth);
+      case 'pemakaian_tempat':
+        return getPemakaianTempatData(allReports, categories, safeReportMonth, bankRows, apiData);
+      case 'rekap_promo':
+        return getPromoMediaData(allReports, categories, safeReportMonth, bankRows, apiData);
+      case 'rekon_semua_channel':
+        return generateAllChannelsRekonData();
+      case 'rekon_ecar':
+        return generateRekonData('E-Car');
+      case 'rekon_foto':
+        return generateRekonData('Foto Satwa');
+      default:
+        return generateRekonData(selectedReportType);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dashboardTab, selectedReportType, safeReportMonth, allReports, categories, bankRows, apiData, rekonOfficerName]);
+
   if (dashboardTab && dashboardTab !== 'rekap') return null;
 
   return (
@@ -1341,7 +1383,7 @@ export default function RekapExcelTab({
                 retribusiTotalPerDay,
                 lainTotalPerDay,
                 grandTotalPerDay
-              } = generateExcelData();
+              } = activeReportData || generateExcelData();
 
               const renderMasterRow = (row, rowKey) => {
                 let weekSum = 0;
@@ -1512,47 +1554,37 @@ export default function RekapExcelTab({
 
             // B. Laporan STSU Kas Daerah (Jagir)
             if (selectedReportType === 'rekap_stsu') {
-              const stsuData = getStsuKasDaerahData(allReports, categories, safeReportMonth);
-              return <StsuKasDaerahTable data={stsuData} />;
+              return <StsuKasDaerahTable data={activeReportData} />;
             }
 
             // C. Laporan Pengunjung & Wahana (TMR, PPS, TSA)
             if (selectedReportType === 'pengunjung_tmr') {
-              const data = getPengunjungTmrData(allReports, categories, safeReportMonth);
-              return <PengunjungReportTable reportType="pengunjung_tmr" data={data} />;
+              return <PengunjungReportTable reportType="pengunjung_tmr" data={activeReportData} />;
             }
             if (selectedReportType === 'pengunjung_pps') {
-              const data = getPusatPrimataData(allReports, categories, safeReportMonth);
-              return <PengunjungReportTable reportType="pengunjung_pps" data={data} />;
+              return <PengunjungReportTable reportType="pengunjung_pps" data={activeReportData} />;
             }
             if (selectedReportType === 'pengunjung_tsa') {
-              const data = getTamanSatwaAnakData(allReports, categories, safeReportMonth);
-              return <PengunjungReportTable reportType="pengunjung_tsa" data={data} />;
+              return <PengunjungReportTable reportType="pengunjung_tsa" data={activeReportData} />;
             }
 
             // D. Laporan Ticketing & Gate
             if (selectedReportType === 'eticketing') {
-              const data = getEticketingData(allReports, categories, safeReportMonth);
-              const channelData = getChannelTransactionRecapData(allReports, categories, safeReportMonth);
-              return <TicketingReportTable reportType="eticketing" data={data} channelData={channelData} />;
+              return <TicketingReportTable reportType="eticketing" data={activeReportData?.data} channelData={activeReportData?.channelData} />;
             }
             if (selectedReportType === 'gate_report') {
-              const data = getGateRevenueData(allReports, categories, safeReportMonth);
-              const channelData = getChannelTransactionRecapData(allReports, categories, safeReportMonth);
-              return <TicketingReportTable reportType="gate_report" data={data} channelData={channelData} />;
+              return <TicketingReportTable reportType="gate_report" data={activeReportData?.data} channelData={activeReportData?.channelData} />;
             }
             if (selectedReportType === 'rekap_transaksi_channel') {
-              const data = getChannelTransactionRecapData(allReports, categories, safeReportMonth);
-              return <TicketingReportTable reportType="rekap_transaksi_channel" data={data} channelData={data} />;
+              return <TicketingReportTable reportType="rekap_transaksi_channel" data={activeReportData} channelData={activeReportData} />;
             }
 
             // E. Laporan Sewa Tempat & Promosi
             if (selectedReportType === 'pemakaian_tempat') {
-              const data = getPemakaianTempatData(allReports, categories, safeReportMonth, bankRows, apiData);
               return (
                 <FasilitasPromoTable
                   reportType="pemakaian_tempat"
-                  data={data}
+                  data={activeReportData}
                   monthStr={safeReportMonth}
                   allReports={allReports}
                   categories={categories}
@@ -1563,11 +1595,10 @@ export default function RekapExcelTab({
               );
             }
             if (selectedReportType === 'rekap_promo') {
-              const data = getPromoMediaData(allReports, categories, safeReportMonth, bankRows, apiData);
               return (
                 <FasilitasPromoTable
                   reportType="rekap_promo"
-                  data={data}
+                  data={activeReportData}
                   monthStr={safeReportMonth}
                   allReports={allReports}
                   categories={categories}
@@ -1580,7 +1611,7 @@ export default function RekapExcelTab({
 
             // F. Laporan Rekapitulasi Keseluruhan Channel Mitra
             if (selectedReportType === 'rekon_semua_channel') {
-              const { rows, totals } = generateAllChannelsRekonData();
+              const { rows, totals } = activeReportData || generateAllChannelsRekonData();
               return (
                 <div className="w-full relative overflow-x-auto">
                   {/* KPI Cards Ringkasan Semua Channel */}
@@ -1819,7 +1850,7 @@ export default function RekapExcelTab({
                 ? 'Foto Satwa'
                 : selectedReportType;
 
-            const { rows, grandTotal, grandTotalTrx, isChannelTarget } = generateRekonData(targetCat);
+            const { rows, grandTotal, grandTotalTrx, isChannelTarget } = activeReportData || generateRekonData(targetCat);
 
             return (
               <div className="w-full relative overflow-x-auto">

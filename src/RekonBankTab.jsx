@@ -118,22 +118,45 @@ export default function RekonBankTab({
     return dateStr;
   };
 
-  // Mencari tanggal transaksi mutasi paling akhir untuk inisialisasi kalender
-  const latestBankDate = useMemo(() => {
-    let maxTime = 0;
-    let maxYmd = '';
+  // Indexing seluruh mutasi bank berdasarkan tanggal YYYY-MM-DD (satu kali scan saja)
+  const bankRowsByDate = useMemo(() => {
+    const map = {};
     bankRows.forEach(r => {
       const ymd = parseYmd(r.date);
-      if (ymd) {
-        const t = new Date(ymd).getTime();
-        if (t > maxTime) {
-          maxTime = t;
-          maxYmd = ymd;
-        }
+      if (!ymd) return;
+      if (!map[ymd]) {
+        map[ymd] = {
+          rows: [],
+          totalAmount: 0,
+          pairedCount: 0,
+          pendingCount: 0,
+          pairedAmount: 0,
+          pendingAmount: 0
+        };
+      }
+      map[ymd].rows.push(r);
+      const amt = Number(r.amount) || 0;
+      map[ymd].totalAmount += amt;
+      if (r.status === 'matched' || r.status === 'linked' || !!r.matchedTo || !!r.linkedTo) {
+        map[ymd].pairedCount += 1;
+        map[ymd].pairedAmount += amt;
+      } else {
+        map[ymd].pendingCount += 1;
+        map[ymd].pendingAmount += amt;
       }
     });
-    return maxYmd;
+    return map;
   }, [bankRows]);
+
+  // Mencari tanggal transaksi mutasi paling akhir langsung dari kunci bankRowsByDate (O(jumlah hari))
+  const latestBankDate = useMemo(() => {
+    let maxYmd = '';
+    const keys = Object.keys(bankRowsByDate);
+    for (let i = 0; i < keys.length; i++) {
+      if (keys[i] > maxYmd) maxYmd = keys[i];
+    }
+    return maxYmd;
+  }, [bankRowsByDate]);
 
   const hasInitializedDate = useRef(false);
 
@@ -172,36 +195,6 @@ export default function RekonBankTab({
       }
     }, 150);
   }, [focusDateRequest]);
-
-  // Indexing seluruh mutasi bank berdasarkan tanggal YYYY-MM-DD
-  const bankRowsByDate = useMemo(() => {
-    const map = {};
-    bankRows.forEach(r => {
-      const ymd = parseYmd(r.date);
-      if (!ymd) return;
-      if (!map[ymd]) {
-        map[ymd] = {
-          rows: [],
-          totalAmount: 0,
-          pairedCount: 0,
-          pendingCount: 0,
-          pairedAmount: 0,
-          pendingAmount: 0
-        };
-      }
-      map[ymd].rows.push(r);
-      const amt = Number(r.amount) || 0;
-      map[ymd].totalAmount += amt;
-      if (r.status === 'matched' || r.status === 'linked' || !!r.matchedTo || !!r.linkedTo) {
-        map[ymd].pairedCount += 1;
-        map[ymd].pairedAmount += amt;
-      } else {
-        map[ymd].pendingCount += 1;
-        map[ymd].pendingAmount += amt;
-      }
-    });
-    return map;
-  }, [bankRows]);
 
   // Statistik bulan yang sedang aktif di kalender
   const monthStats = useMemo(() => {
@@ -299,113 +292,215 @@ export default function RekonBankTab({
     return activeDateData.rows;
   }, [activeDateData, dateStatusFilter]);
 
-  // Logika Pencocokan Bukti API
-  const getMatchedInfoForApi = (item) => {
-    const urls = [
-      item.buktiTransferUrl, 
-      item.buktiTransferDocUrl, 
-      item.pksDriveUrl, 
-      item.fileUrl, 
-      item.url
-    ].filter(u => typeof u === 'string' && u.trim().length > 0).map(u => u.trim());
-    
+  const validApiData = useMemo(() => {
+    return apiData.filter(isPaidApiItem);
+  }, [apiData]);
+
+  // Indeks terpusat O(1) pencocokan Bukti API terhadap bankRows & allReports (menggantikan scan berulang O(N*M*K))
+  const apiMatchMap = useMemo(() => {
+    const resultMap = new Map();
+    if (!validApiData || validApiData.length === 0) return resultMap;
+
     const extractDriveId = (u) => {
       if (!u || typeof u !== 'string' || u.startsWith('data:')) return '';
       const m = u.match(/[-\w]{25,}/);
       return m ? m[0] : '';
     };
-    
-    const itemDriveIds = urls.map(extractDriveId).filter(Boolean);
-    const itemId = String(item.id || '');
-    
-    const isUrlMatch = (target) => {
-      if (!target || typeof target !== 'string') return false;
-      const t = target.trim();
-      if (!t || t.length < 5) return false;
-      // Jangan gunakan substring includes pada data URI base64 agar tidak terjadi false match antar gambar
-      if (t.startsWith('data:') || urls.some(u => u.startsWith('data:'))) {
-        return urls.some(u => u === t);
+
+    const bankById = new Map();
+    const bankByApiRef = new Map();
+    const bankByExactUrl = new Map();
+    const bankByDriveId = new Map();
+    const bankLongUrls = [];
+
+    const registerBankUrl = (urlVal, row) => {
+      if (!urlVal || typeof urlVal !== 'string') return;
+      const t = urlVal.trim();
+      if (t.length < 5) return;
+      if (!bankByExactUrl.has(t)) bankByExactUrl.set(t, row);
+      if (!t.startsWith('data:')) {
+        const dId = extractDriveId(t);
+        if (dId && !bankByDriveId.has(dId)) bankByDriveId.set(dId, row);
+        if (t.length > 25) bankLongUrls.push({ url: t, row });
       }
-      if (urls.some(u => u === t || (u.length > 25 && t.length > 25 && (t.includes(u) || u.includes(t))))) return true;
-      const targetDriveId = extractDriveId(t);
-      if (targetDriveId && itemDriveIds.includes(targetDriveId)) return true;
-      return false;
     };
 
-    const matchedRow = bankRows.find(r => {
-      if (r.status !== 'matched' && r.status !== 'linked') return false;
-      if (r.apiRefId && String(r.apiRefId) === itemId) return true;
-      if (Array.isArray(r.apiRefIds) && r.apiRefIds.some(id => String(id) === itemId)) return true;
-      if (isUrlMatch(r.proofUrl)) return true;
-      if (isUrlMatch(r.linkedTo?.proofUrl)) return true;
-      if (isUrlMatch(r.transferProof)) return true;
-      return false;
-    });
-    if (matchedRow) return { isMatched: true, matchedRow };
+    for (let i = 0; i < bankRows.length; i++) {
+      const r = bankRows[i];
+      if (!r || (r.status !== 'matched' && r.status !== 'linked')) continue;
+      if (r.id) bankById.set(r.id, r);
+      if (r.apiRefId) {
+        const k = String(r.apiRefId);
+        if (!bankByApiRef.has(k)) bankByApiRef.set(k, r);
+      }
+      if (Array.isArray(r.apiRefIds)) {
+        for (let j = 0; j < r.apiRefIds.length; j++) {
+          const k = String(r.apiRefIds[j]);
+          if (k && !bankByApiRef.has(k)) bankByApiRef.set(k, r);
+        }
+      }
+      registerBankUrl(r.proofUrl, r);
+      registerBankUrl(r.linkedTo?.proofUrl, r);
+      registerBankUrl(r.transferProof, r);
+    }
+
+    const repByApiRef = new Map();
+    const repByExactUrl = new Map();
+    const repByDriveId = new Map();
+    const repLongUrls = [];
+
+    const resolveActiveBankRow = (activeItem) => {
+      if (activeItem.bankMatchRowId && bankById.has(activeItem.bankMatchRowId)) {
+        return bankById.get(activeItem.bankMatchRowId);
+      }
+      if (Array.isArray(activeItem.bankMatchRowIds)) {
+        for (let j = 0; j < activeItem.bankMatchRowIds.length; j++) {
+          if (bankById.has(activeItem.bankMatchRowIds[j])) return bankById.get(activeItem.bankMatchRowIds[j]);
+        }
+      }
+      if (Array.isArray(activeItem.bankAllocations)) {
+        for (let j = 0; j < activeItem.bankAllocations.length; j++) {
+          const rid = activeItem.bankAllocations[j]?.bankRowId;
+          if (rid && bankById.has(rid)) return bankById.get(rid);
+        }
+      }
+      return null;
+    };
+
+    const registerReportUrl = (urlVal, entry) => {
+      if (!urlVal || typeof urlVal !== 'string') return;
+      const t = urlVal.trim();
+      if (t.length < 5) return;
+      if (!repByExactUrl.has(t)) repByExactUrl.set(t, entry);
+      if (!t.startsWith('data:')) {
+        const dId = extractDriveId(t);
+        if (dId && !repByDriveId.has(dId)) repByDriveId.set(dId, entry);
+        if (t.length > 25) repLongUrls.push({ url: t, entry });
+      }
+    };
 
     if (allReports) {
-      for (const ymd of Object.keys(allReports)) {
+      const ymds = Object.keys(allReports);
+      for (let i = 0; i < ymds.length; i++) {
+        const ymd = ymds[i];
         const dayData = allReports[ymd];
         if (!dayData) continue;
-        for (const type of Object.keys(dayData)) {
-          const typeData = dayData[type];
-          if (typeData && Array.isArray(typeData.activeItems)) {
-            for (const activeItem of typeData.activeItems) {
-              if (activeItem.bankMatched) {
-                let matchesApi = false;
-                if (activeItem.apiRefId && String(activeItem.apiRefId) === itemId) matchesApi = true;
-                else if (Array.isArray(activeItem.bankAllocations) && activeItem.bankAllocations.some(ba => String(ba.apiRefId) === itemId)) matchesApi = true;
-                else if (isUrlMatch(activeItem.proofUrl)) matchesApi = true;
-                else if (typeData.formData) {
-                  let itemKey = activeItem.catId + '_' + (activeItem.itemId || activeItem.id);
-                  if (activeItem.itemDate) itemKey += '_date_' + activeItem.itemDate;
-                  if (activeItem.itemNote) {
-                    let h = 0; for(let j=0; j<activeItem.itemNote.length; j++){ h=((h<<5)-h)+activeItem.itemNote.charCodeAt(j); h=h&h; }
-                    itemKey += '_note_' + Math.abs(h);
-                  }
-                  const formUrl = typeData.formData[itemKey + '_buktiUrl'];
-                  if (formUrl && isUrlMatch(formUrl)) matchesApi = true;
-                }
-
-                if (matchesApi) {
-                  // Pastikan mutasi bank pendukungnya benar-benar ada dan berstatus matched atau linked
-                  const activeRow = bankRows.find(r => {
-                    if (r.status !== 'matched' && r.status !== 'linked') return false;
-                    if (activeItem.bankMatchRowId && r.id === activeItem.bankMatchRowId) return true;
-                    if (Array.isArray(activeItem.bankMatchRowIds) && activeItem.bankMatchRowIds.includes(r.id)) return true;
-                    if (Array.isArray(activeItem.bankAllocations) && activeItem.bankAllocations.some(ba => ba.bankRowId && ba.bankRowId === r.id)) return true;
-                    if (r.apiRefId && String(r.apiRefId) === itemId) return true;
-                    if (Array.isArray(r.apiRefIds) && r.apiRefIds.some(id => String(id) === itemId)) return true;
-                    if (isUrlMatch(r.proofUrl)) return true;
-                    return false;
-                  });
-
-                  if (activeRow) {
-                    return { isMatched: true, reportItem: activeItem, reportDate: ymd, matchedRow: activeRow };
-                  }
+        const types = Object.keys(dayData);
+        for (let t = 0; t < types.length; t++) {
+          const typeData = dayData[types[t]];
+          if (!typeData || !Array.isArray(typeData.activeItems)) continue;
+          for (let k = 0; k < typeData.activeItems.length; k++) {
+            const activeItem = typeData.activeItems[k];
+            if (!activeItem || !activeItem.bankMatched) continue;
+            const linkedRow = resolveActiveBankRow(activeItem);
+            if (!linkedRow) continue;
+            const entry = { isMatched: true, reportItem: activeItem, reportDate: ymd, matchedRow: linkedRow };
+            if (activeItem.apiRefId) {
+              const idKey = String(activeItem.apiRefId);
+              if (!repByApiRef.has(idKey)) repByApiRef.set(idKey, entry);
+            }
+            if (Array.isArray(activeItem.bankAllocations)) {
+              for (let a = 0; a < activeItem.bankAllocations.length; a++) {
+                const baRef = activeItem.bankAllocations[a]?.apiRefId;
+                if (baRef) {
+                  const idKey = String(baRef);
+                  if (!repByApiRef.has(idKey)) repByApiRef.set(idKey, entry);
                 }
               }
+            }
+            if (activeItem.proofUrl) registerReportUrl(activeItem.proofUrl, entry);
+            if (typeData.formData) {
+              let itemKey = activeItem.catId + '_' + (activeItem.itemId || activeItem.id);
+              if (activeItem.itemDate) itemKey += '_date_' + activeItem.itemDate;
+              if (activeItem.itemNote) {
+                let h = 0;
+                for (let j = 0; j < activeItem.itemNote.length; j++) {
+                  h = ((h << 5) - h) + activeItem.itemNote.charCodeAt(j);
+                  h = h & h;
+                }
+                itemKey += '_note_' + Math.abs(h);
+              }
+              const formUrl = typeData.formData[itemKey + '_buktiUrl'];
+              if (formUrl) registerReportUrl(formUrl, entry);
             }
           }
         }
       }
     }
-    return { isMatched: false };
-  };
 
-  const validApiData = useMemo(() => {
-    return apiData.filter(isPaidApiItem);
-  }, [apiData]);
+    for (let i = 0; i < validApiData.length; i++) {
+      const item = validApiData[i];
+      const itemId = String(item.id || '');
+      const urls = [
+        item.buktiTransferUrl,
+        item.buktiTransferDocUrl,
+        item.pksDriveUrl,
+        item.fileUrl,
+        item.url
+      ].filter(u => typeof u === 'string' && u.trim().length > 0).map(u => u.trim());
 
-  const matchedApiCount = useMemo(() => {
-    return validApiData.filter(item => getMatchedInfoForApi(item).isMatched).length;
+      // 1. Cek langsung pada indeks mutasi bank
+      let matchedRow = (itemId && bankByApiRef.get(itemId)) || null;
+      if (!matchedRow) {
+        for (let uIdx = 0; uIdx < urls.length; uIdx++) {
+          const u = urls[uIdx];
+          if (bankByExactUrl.has(u)) { matchedRow = bankByExactUrl.get(u); break; }
+          if (!u.startsWith('data:')) {
+            const dId = extractDriveId(u);
+            if (dId && bankByDriveId.has(dId)) { matchedRow = bankByDriveId.get(dId); break; }
+            if (u.length > 25) {
+              const subHit = bankLongUrls.find(b => b.url.includes(u) || u.includes(b.url));
+              if (subHit) { matchedRow = subHit.row; break; }
+            }
+          }
+        }
+      }
+      if (matchedRow) {
+        resultMap.set(itemId, { isMatched: true, matchedRow });
+        continue;
+      }
+
+      // 2. Cek pada indeks laporan STSU yang sudah bankMatched
+      let repEntry = (itemId && repByApiRef.get(itemId)) || null;
+      if (!repEntry) {
+        for (let uIdx = 0; uIdx < urls.length; uIdx++) {
+          const u = urls[uIdx];
+          if (repByExactUrl.has(u)) { repEntry = repByExactUrl.get(u); break; }
+          if (!u.startsWith('data:')) {
+            const dId = extractDriveId(u);
+            if (dId && repByDriveId.has(dId)) { repEntry = repByDriveId.get(dId); break; }
+            if (u.length > 25) {
+              const subHit = repLongUrls.find(b => b.url.includes(u) || u.includes(b.url));
+              if (subHit) { repEntry = subHit.entry; break; }
+            }
+          }
+        }
+      }
+      resultMap.set(itemId, repEntry || { isMatched: false });
+    }
+
+    return resultMap;
   }, [validApiData, bankRows, allReports]);
 
+  // Lookup O(1) pencocokan Bukti API
+  const getMatchedInfoForApi = (item) => {
+    if (!item) return { isMatched: false };
+    return apiMatchMap.get(String(item.id || '')) || { isMatched: false };
+  };
+
+  const matchedApiCount = useMemo(() => {
+    let count = 0;
+    for (let i = 0; i < validApiData.length; i++) {
+      if (apiMatchMap.get(String(validApiData[i]?.id || ''))?.isMatched) count++;
+    }
+    return count;
+  }, [validApiData, apiMatchMap]);
+
   const displayedApiData = useMemo(() => {
-    if (apiFilterStatus === 'matched') return validApiData.filter(item => getMatchedInfoForApi(item).isMatched);
-    if (apiFilterStatus === 'unmatched') return validApiData.filter(item => !getMatchedInfoForApi(item).isMatched);
+    if (apiFilterStatus === 'matched') return validApiData.filter(item => apiMatchMap.get(String(item?.id || ''))?.isMatched);
+    if (apiFilterStatus === 'unmatched') return validApiData.filter(item => !apiMatchMap.get(String(item?.id || ''))?.isMatched);
     return validApiData;
-  }, [validApiData, apiFilterStatus, bankRows, allReports]);
+  }, [validApiData, apiFilterStatus, apiMatchMap]);
 
   const handleViewProof = (e, url) => {
     e.preventDefault();
@@ -422,6 +517,7 @@ export default function RekonBankTab({
   };
 
   const uniqueBankDates = useMemo(() => {
+    if (viewMode !== 'list') return ['Semua'];
     const dates = new Set(bankRows.map(r => {
       if (!r.date) return '';
       const match = r.date.match(/^[A-Za-z]+\s\d{2},\s\d{4}/);
@@ -431,14 +527,16 @@ export default function RekonBankTab({
       return r.date.split(' ')[0];
     }).filter(Boolean));
     return ['Semua', ...Array.from(dates)];
-  }, [bankRows]);
+  }, [viewMode, bankRows]);
 
   const filteredBankRows = useMemo(() => {
+    if (viewMode !== 'list') return [];
     if (selectedBankDates.length === 0 || (selectedBankDates.length === 1 && selectedBankDates[0] === 'Semua')) return bankRows;
     return bankRows.filter(r => selectedBankDates.some(d => isRowMatchingDate(r, d)));
-  }, [bankRows, selectedBankDates]);
+  }, [viewMode, bankRows, selectedBankDates]);
   
   const groupedBankRows = useMemo(() => {
+    if (viewMode !== 'list') return [];
     const groups = {};
     filteredBankRows.forEach(r => {
       let d = r.date;
@@ -454,7 +552,7 @@ export default function RekonBankTab({
       groups[d].total += (Number(r.amount) || 0);
     });
     return Object.entries(groups).sort((a,b) => new Date(b[0]) - new Date(a[0]));
-  }, [filteredBankRows]);
+  }, [viewMode, filteredBankRows]);
 
   // Modal State
   const [splitModal, setSplitModal] = useState({ isOpen: false, bankRow: null, allocations: [] });
@@ -823,13 +921,14 @@ export default function RekonBankTab({
   };
 
   const uniqueDashboardDates = useMemo(() => {
-    if (!allReports) return [];
+    if (!linkModal.isOpen || !allReports) return [];
     return Object.keys(allReports).sort((a, b) => new Date(b) - new Date(a));
-  }, [allReports]);
+  }, [linkModal.isOpen, allReports]);
 
   const unlinkedItems = useMemo(() => {
     const groups = [];
-    if (!allReports) return groups;
+    if (!linkModal.isOpen || !allReports) return groups;
+    const catNameMap = new Map((categories || []).map(c => [c.id, c.name]));
     
     Object.entries(allReports).forEach(([date, dayData]) => {
       // 🔒 Jika tanggal berada dalam periode TUTUP BUKU, jangan masukkan ke daftar belum dipasangkan
@@ -852,7 +951,7 @@ export default function RekonBankTab({
               
               if (nominal > 0) {
                 let groupKey = '';
-                let groupName = categories.find(c => c.id === item.catId)?.name || item.catId;
+                let groupName = catNameMap.get(item.catId) || item.catId;
                 
                 if (type === 'utama') {
                   groupKey = `${item.catId}_${item.isSusulan ? 'susulan' : 'normal'}_${item.validDate || ''}`;
@@ -888,7 +987,76 @@ export default function RekonBankTab({
       });
     });
     return groups.sort((a,b) => new Date(b.date) - new Date(a.date));
-  }, [allReports, categories, isMonthClosed]);
+  }, [linkModal.isOpen, allReports, categories, isMonthClosed]);
+
+  // Indeks O(1) seluruh item allReports yang berstatus bankMatched agar renderRow tidak men-scan 365 hari per baris mutasi
+  const matchedReportIndexForRows = useMemo(() => {
+    const byRowId = new Map();
+    const byDateAmount = new Map();
+    const byDateItemFullKey = new Map();
+    const catById = new Map((categories || []).map(c => [c.id, c]));
+
+    const pushTo = (map, key, entry) => {
+      if (!key) return;
+      let list = map.get(key);
+      if (!list) {
+        list = [];
+        map.set(key, list);
+      }
+      list.push(entry);
+    };
+
+    if (allReports) {
+      const ymds = Object.keys(allReports);
+      for (let i = 0; i < ymds.length; i++) {
+        const ymd = ymds[i];
+        const dayData = allReports[ymd];
+        if (!dayData || typeof dayData !== 'object') continue;
+        const types = Object.keys(dayData);
+        for (let t = 0; t < types.length; t++) {
+          const typeData = dayData[types[t]];
+          if (!typeData || !Array.isArray(typeData.activeItems)) continue;
+          for (let k = 0; k < typeData.activeItems.length; k++) {
+            const item = typeData.activeItems[k];
+            if (!item || !item.bankMatched) continue;
+            const itemFullKey = `${item.catId}_${item.itemId || item.id}`;
+            const entry = { ymd, typeData, item, itemFullKey };
+
+            if (item.bankMatchRowId) pushTo(byRowId, item.bankMatchRowId, entry);
+            if (item.originBankRowId && item.originBankRowId !== item.bankMatchRowId) {
+              pushTo(byRowId, item.originBankRowId, entry);
+            }
+            if (Array.isArray(item.bankMatchRowIds)) {
+              for (let r = 0; r < item.bankMatchRowIds.length; r++) {
+                pushTo(byRowId, item.bankMatchRowIds[r], entry);
+              }
+            }
+            if (Array.isArray(item.bankAllocations)) {
+              for (let a = 0; a < item.bankAllocations.length; a++) {
+                const ba = item.bankAllocations[a];
+                if (!ba) continue;
+                if (ba.bankRowId) pushTo(byRowId, ba.bankRowId, entry);
+                const baAmt = Number(ba.amount || 0);
+                if (ba.bankDate && baAmt > 0) {
+                  pushTo(byDateAmount, `${ba.bankDate}|${baAmt}`, entry);
+                }
+              }
+            }
+            const origAmt = Number(item.originBankAllocAmount || 0);
+            if (origAmt > 0) {
+              if (item.bankMatchDate) pushTo(byDateAmount, `${item.bankMatchDate}|${origAmt}`, entry);
+              if (item.originBankDate && item.originBankDate !== item.bankMatchDate) {
+                pushTo(byDateAmount, `${item.originBankDate}|${origAmt}`, entry);
+              }
+            }
+            pushTo(byDateItemFullKey, `${ymd}|${itemFullKey}`, entry);
+          }
+        }
+      }
+    }
+
+    return { byRowId, byDateAmount, byDateItemFullKey, catById };
+  }, [allReports, categories]);
 
   // Data tanggal H-0, H-1, H-2 untuk modal link
   const linkBankDates = useMemo(() => {
@@ -1281,65 +1449,74 @@ export default function RekonBankTab({
       });
     }
 
-    // 2. Jika bukan status 'linked' (misal: 'matched' dari alokasi detail / Input Baru), cari di allReports
+    // 2. Jika bukan status 'linked' (misal: 'matched' dari alokasi detail / Input Baru), ambil dari indeks O(1) allReports
     if (matchedDetails.length === 0 && allReports) {
-      Object.keys(allReports).forEach(ymd => {
-        const dayData = allReports[ymd];
-        if (dayData && typeof dayData === 'object') {
-          Object.keys(dayData).forEach(type => {
-            const typeData = dayData[type];
-            if (typeData && Array.isArray(typeData.activeItems)) {
-              typeData.activeItems.forEach(item => {
-                if (!item) return;
-                const itemFullKey = `${item.catId}_${item.itemId || item.id}`;
-                const isRowMatch = item.bankMatched && (
-                  (row.id && (item.bankMatchRowId === row.id || item.originBankRowId === row.id || (Array.isArray(item.bankMatchRowIds) && item.bankMatchRowIds.includes(row.id)))) || 
-                  (Array.isArray(item.bankAllocations) && item.bankAllocations.some(ba => 
-                    (row.id && ba.bankRowId === row.id) ||
-                    (ba.bankDate && row.date && ba.bankDate === row.date && Number(ba.amount) === Number(row.amount) && Number(row.amount) > 0)
-                  )) ||
-                  (row.date && (item.bankMatchDate === row.date || item.originBankDate === row.date) && Number(item.originBankAllocAmount || 0) > 0 && Number(item.originBankAllocAmount) === Number(row.amount)) ||
-                  (Array.isArray(row.inputBaruAllocations) && row.inputBaruAllocations.some(alloc => 
-                    alloc.date === ymd && (
-                      alloc.itemKey === itemFullKey || 
-                      (typeof alloc.itemKey === 'string' && (
-                        alloc.itemKey.startsWith(itemFullKey + '_susulan_') ||
-                        alloc.itemKey.startsWith(itemFullKey + '_date_') ||
-                        alloc.itemKey.startsWith(itemFullKey + '_note_')
-                      ))
-                    )
-                  ))
-                );
-                if (isRowMatch) {
-                  const cat = categories.find(c => c.id === item.catId);
-                  let name = cat ? cat.name : item.catId;
-                  if (item.itemNote) {
-                    name = `${name} (${item.itemNote})`;
-                  }
-                  // PENTING: Prioritaskan bukti mutasi baris ini (row.proofUrl atau alokasi spesifik ba.proofUrl)
-                  // agar tidak tertimpa oleh bukti transaksi lain yang masuk ke kategori yang sama!
-                  const myAlloc = Array.isArray(item.bankAllocations) ? item.bankAllocations.find(ba => 
-                    (row.id && ba.bankRowId === row.id) ||
-                    (ba.bankDate && row.date && ba.bankDate === row.date && Number(ba.amount) === Number(row.amount))
-                  ) : null;
-                  const hasMultiAllocs = Array.isArray(item.bankAllocations) && item.bankAllocations.length > 1;
-                  const proofUrl = row.proofUrl || row.linkedTo?.proofUrl || myAlloc?.proofUrl || (!hasMultiAllocs ? (item.proofUrl || typeData.formData?.[`${item.catId}_${item.itemId || item.id}_buktiUrl`]) : '') || '';
-                  const targetDate = item.validDate || item.itemDate || ymd;
+      const candidateSet = new Set();
+      const addList = (list) => {
+        if (!list) return;
+        for (let i = 0; i < list.length; i++) candidateSet.add(list[i]);
+      };
 
-                  let itemPos = '';
-                  if (isFasilitasCat(cat, name)) {
-                    itemPos = getItemPosFromCatAndItem(cat, myAlloc?.itemId || item.itemId || item.id, myAlloc?.itemName || item.itemName);
-                  }
+      if (row.id) addList(matchedReportIndexForRows.byRowId.get(row.id));
+      const rowAmt = Number(row.amount || 0);
+      if (row.date && rowAmt > 0) {
+        addList(matchedReportIndexForRows.byDateAmount.get(`${row.date}|${rowAmt}`));
+      }
+      if (Array.isArray(row.inputBaruAllocations)) {
+        for (let a = 0; a < row.inputBaruAllocations.length; a++) {
+          const alloc = row.inputBaruAllocations[a];
+          if (!alloc || !alloc.date || typeof alloc.itemKey !== 'string') continue;
+          const baseItemKey = alloc.itemKey
+            .replace(/_note_\d+$/, '')
+            .replace(/_date_\d{4}-\d{2}-\d{2}$/, '')
+            .replace(/_susulan_\d{4}-\d{2}-\d{2}$/, '');
+          addList(matchedReportIndexForRows.byDateItemFullKey.get(`${alloc.date}|${baseItemKey}`));
+        }
+      }
 
-                  matchedDetails.push({
-                    date: targetDate,
-                    name,
-                    itemPosList: itemPos ? [itemPos] : [],
-                    proofUrl
-                  });
-                }
-              });
-            }
+      candidateSet.forEach(({ ymd, typeData, item, itemFullKey }) => {
+        const isRowMatch = item.bankMatched && (
+          (row.id && (item.bankMatchRowId === row.id || item.originBankRowId === row.id || (Array.isArray(item.bankMatchRowIds) && item.bankMatchRowIds.includes(row.id)))) ||
+          (Array.isArray(item.bankAllocations) && item.bankAllocations.some(ba =>
+            (row.id && ba.bankRowId === row.id) ||
+            (ba.bankDate && row.date && ba.bankDate === row.date && Number(ba.amount) === rowAmt && rowAmt > 0)
+          )) ||
+          (row.date && (item.bankMatchDate === row.date || item.originBankDate === row.date) && Number(item.originBankAllocAmount || 0) > 0 && Number(item.originBankAllocAmount) === rowAmt) ||
+          (Array.isArray(row.inputBaruAllocations) && row.inputBaruAllocations.some(alloc =>
+            alloc.date === ymd && (
+              alloc.itemKey === itemFullKey ||
+              (typeof alloc.itemKey === 'string' && (
+                alloc.itemKey.startsWith(itemFullKey + '_susulan_') ||
+                alloc.itemKey.startsWith(itemFullKey + '_date_') ||
+                alloc.itemKey.startsWith(itemFullKey + '_note_')
+              ))
+            )
+          ))
+        );
+        if (isRowMatch) {
+          const cat = matchedReportIndexForRows.catById.get(item.catId);
+          let name = cat ? cat.name : item.catId;
+          if (item.itemNote) {
+            name = `${name} (${item.itemNote})`;
+          }
+          const myAlloc = Array.isArray(item.bankAllocations) ? item.bankAllocations.find(ba =>
+            (row.id && ba.bankRowId === row.id) ||
+            (ba.bankDate && row.date && ba.bankDate === row.date && Number(ba.amount) === rowAmt)
+          ) : null;
+          const hasMultiAllocs = Array.isArray(item.bankAllocations) && item.bankAllocations.length > 1;
+          const proofUrl = row.proofUrl || row.linkedTo?.proofUrl || myAlloc?.proofUrl || (!hasMultiAllocs ? (item.proofUrl || typeData.formData?.[`${item.catId}_${item.itemId || item.id}_buktiUrl`]) : '') || '';
+          const targetDate = item.validDate || item.itemDate || ymd;
+
+          let itemPos = '';
+          if (isFasilitasCat(cat, name)) {
+            itemPos = getItemPosFromCatAndItem(cat, myAlloc?.itemId || item.itemId || item.id, myAlloc?.itemName || item.itemName);
+          }
+
+          matchedDetails.push({
+            date: targetDate,
+            name,
+            itemPosList: itemPos ? [itemPos] : [],
+            proofUrl
           });
         }
       });

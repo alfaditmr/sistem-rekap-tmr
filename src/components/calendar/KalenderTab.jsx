@@ -26,6 +26,9 @@ export default function KalenderTab({
     setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1));
 
   const { blanks, days, monthBankSummary } = useMemo(() => {
+    if (activeTab !== 'kalender') {
+      return { blanks: [], days: [], monthBankSummary: { incompleteDays: 0, completeDays: 0 } };
+    }
     const year = calendarMonth.getFullYear();
     const month = calendarMonth.getMonth();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
@@ -90,7 +93,7 @@ export default function KalenderTab({
       days: daysArr,
       monthBankSummary: { incompleteDays, completeDays }
     };
-  }, [calendarMonth, allReports, categories, isMonthClosed]);
+  }, [activeTab, calendarMonth, allReports, categories, isMonthClosed]);
 
   if (activeTab !== 'kalender') return null;
 

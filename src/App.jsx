@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { Settings, Edit, Printer, Plus, Trash, FileText, Calculator, CheckCircle, AlertCircle, Calendar, ChevronLeft, ChevronRight, Tag, Cloud, CloudOff, RefreshCw, ArrowUp, ArrowDown, Download, LogOut, Lock, Sparkles, Save, Database, CloudDownload, Table, FileSpreadsheet, User } from 'lucide-react';
 import RekonBankTab from './RekonBankTab';
 import TargetManager from './TargetManager';
@@ -870,10 +870,6 @@ export default function App() {
     } catch (e) { return []; }
   });
 
-  useEffect(() => {
-    try { localStorage.setItem('tmr_v19_bankRows', JSON.stringify(bankRows)); } catch (e) { }
-  }, [bankRows]);
-
   // --- REPORT EXCEL & REKON STATE ---
   const [excelReportMonth, setExcelReportMonth] = useState(() => getLocalYMD().substring(0, 7)); // Format YYYY-MM
   const [selectedReportType, setSelectedReportType] = useState('rekapitulasi');
@@ -976,23 +972,90 @@ export default function App() {
   const [lainItemNote, setLainItemNote] = useState('');
   const [rekonBankFocusRequest, setRekonBankFocusRequest] = useState(null);
 
+  const pendingStorageTimersRef = useRef({});
+  const pendingStorageValuesRef = useRef({});
+  const lastWrittenStorageRef = useRef({});
+
   const safeSetLocalStorage = (key, value) => {
+    if (pendingStorageTimersRef.current[key]) {
+      clearTimeout(pendingStorageTimersRef.current[key]);
+      delete pendingStorageTimersRef.current[key];
+      delete pendingStorageValuesRef.current[key];
+    }
+    if (lastWrittenStorageRef.current[key] === value) return;
     if (typeof window !== 'undefined') {
       try {
         window.localStorage.setItem(key, JSON.stringify(value));
+        lastWrittenStorageRef.current[key] = value;
       } catch (e) {
         console.warn(`Gagal menyimpan ${key} ke memori lokal. Aplikasi tetap berjalan.`);
       }
     }
   };
 
-  useEffect(() => { safeSetLocalStorage('tmr_v19_signatures', signatures); }, [signatures]);
-  useEffect(() => { safeSetLocalStorage('tmr_v19_categories', categories); }, [categories]);
-  useEffect(() => { safeSetLocalStorage('tmr_v19_targets', targets); }, [targets]);
-  useEffect(() => { safeSetLocalStorage('tmr_v19_closedMonths', closedMonths); }, [closedMonths]);
-  useEffect(() => { safeSetLocalStorage('tmr_v19_allReports', allReports); }, [allReports]);
-  useEffect(() => { safeSetLocalStorage('tmr_v19_bankRows', bankRows); }, [bankRows]);
-  useEffect(() => { safeSetLocalStorage('tmr_v19_api_ip', apiIpAddress); }, [apiIpAddress]);
+  const scheduleLocalStorageWrite = (key, value, delayMs = 350) => {
+    if (lastWrittenStorageRef.current[key] === value) return;
+    pendingStorageValuesRef.current[key] = value;
+    if (pendingStorageTimersRef.current[key]) {
+      clearTimeout(pendingStorageTimersRef.current[key]);
+    }
+    pendingStorageTimersRef.current[key] = setTimeout(() => {
+      const latestVal = pendingStorageValuesRef.current[key];
+      delete pendingStorageTimersRef.current[key];
+      delete pendingStorageValuesRef.current[key];
+      if (latestVal !== undefined) {
+        safeSetLocalStorage(key, latestVal);
+      }
+    }, delayMs);
+  };
+
+  const flushLocalStorageWrites = () => {
+    const keys = Object.keys(pendingStorageValuesRef.current);
+    keys.forEach((key) => {
+      const val = pendingStorageValuesRef.current[key];
+      if (pendingStorageTimersRef.current[key]) {
+        clearTimeout(pendingStorageTimersRef.current[key]);
+        delete pendingStorageTimersRef.current[key];
+      }
+      delete pendingStorageValuesRef.current[key];
+      if (val !== undefined) {
+        safeSetLocalStorage(key, val);
+      }
+    });
+  };
+
+  const isFirstMountStorageRef = useRef(true);
+  useEffect(() => {
+    if (isFirstMountStorageRef.current) return;
+    scheduleLocalStorageWrite('tmr_v19_signatures', signatures, 250);
+  }, [signatures]);
+  useEffect(() => {
+    if (isFirstMountStorageRef.current) return;
+    scheduleLocalStorageWrite('tmr_v19_categories', categories, 250);
+  }, [categories]);
+  useEffect(() => {
+    if (isFirstMountStorageRef.current) return;
+    scheduleLocalStorageWrite('tmr_v19_targets', targets, 250);
+  }, [targets]);
+  useEffect(() => {
+    if (isFirstMountStorageRef.current) return;
+    scheduleLocalStorageWrite('tmr_v19_closedMonths', closedMonths, 250);
+  }, [closedMonths]);
+  useEffect(() => {
+    if (isFirstMountStorageRef.current) return;
+    scheduleLocalStorageWrite('tmr_v19_allReports', allReports, 400);
+  }, [allReports]);
+  useEffect(() => {
+    if (isFirstMountStorageRef.current) return;
+    scheduleLocalStorageWrite('tmr_v19_bankRows', bankRows, 400);
+  }, [bankRows]);
+  useEffect(() => {
+    if (isFirstMountStorageRef.current) {
+      isFirstMountStorageRef.current = false;
+      return;
+    }
+    scheduleLocalStorageWrite('tmr_v19_api_ip', apiIpAddress, 250);
+  }, [apiIpAddress]);
 
   const CLIENT_ID = useRef('tmr_' + Math.random().toString(36).substring(2, 10)).current;
   const stateRef = useRef({
@@ -1200,30 +1263,41 @@ export default function App() {
     lastLocalUpdatedRef.current = nowIso;
     lastLocalSaveTimeRef.current = Date.now();
 
-    // 3. Simpan ke LocalStorage seketika & update cache partisi lokal SEBELUM push ke Cloud
-    // agar jika jaringan tiba-tiba offline, data lokal tetap 100% aman dan tidak tertimpa listener Cloud
+    // 3. Simpan ke LocalStorage (instan saat immediate:true; debounced saat mengetik agar UI tetap responsif)
+    const writeStorage = options.immediate ? safeSetLocalStorage : scheduleLocalStorageWrite;
     if (updates.allReports !== undefined) {
-      safeSetLocalStorage('tmr_v19_allReports', nextReports);
-      const immediateRepPartitions = partitionReportsByMonth(nextReports);
-      reportPartitionsCacheRef.current = immediateRepPartitions;
-      const nextDirty = { ...(dirtyReportMonthsRef.current || {}) };
-      Object.keys(immediateRepPartitions).forEach(m => {
-        if (JSON.stringify(immediateRepPartitions[m]) !== previousReportMonthsRef.current[m]) {
-          nextDirty[m] = true;
+      writeStorage('tmr_v19_allReports', nextReports);
+      if (options.immediate) {
+        const immediateRepPartitions = partitionReportsByMonth(nextReports);
+        reportPartitionsCacheRef.current = immediateRepPartitions;
+        const nextDirty = { ...(dirtyReportMonthsRef.current || {}) };
+        Object.keys(immediateRepPartitions).forEach(m => {
+          if (JSON.stringify(immediateRepPartitions[m]) !== previousReportMonthsRef.current[m]) {
+            nextDirty[m] = true;
+          }
+        });
+        dirtyReportMonthsRef.current = nextDirty;
+        safeSetLocalStorage('tmr_v19_dirtyReportMonths', nextDirty);
+      } else {
+        const activeMonthKey = getPartitionMonth(reportDate);
+        if (activeMonthKey) {
+          const nextDirty = { ...(dirtyReportMonthsRef.current || {}), [activeMonthKey]: true };
+          dirtyReportMonthsRef.current = nextDirty;
+          scheduleLocalStorageWrite('tmr_v19_dirtyReportMonths', nextDirty, 400);
         }
-      });
-      dirtyReportMonthsRef.current = nextDirty;
-      safeSetLocalStorage('tmr_v19_dirtyReportMonths', nextDirty);
+      }
     }
     if (updates.bankRows !== undefined) {
-      safeSetLocalStorage('tmr_v19_bankRows', nextBankRows);
-      bankPartitionsCacheRef.current = partitionBankRowsByMonth(nextBankRows);
+      writeStorage('tmr_v19_bankRows', nextBankRows);
+      if (options.immediate) {
+        bankPartitionsCacheRef.current = partitionBankRowsByMonth(nextBankRows);
+      }
     }
-    if (updates.signatures !== undefined) safeSetLocalStorage('tmr_v19_signatures', nextSigs);
-    if (updates.categories !== undefined) safeSetLocalStorage('tmr_v19_categories', nextCats);
-    if (updates.targets !== undefined) safeSetLocalStorage('tmr_v19_targets', nextTargets);
-    if (updates.closedMonths !== undefined) safeSetLocalStorage('tmr_v19_closedMonths', nextClosedMonths);
-    safeSetLocalStorage('tmr_v19_lastUpdated', nowIso);
+    if (updates.signatures !== undefined) writeStorage('tmr_v19_signatures', nextSigs);
+    if (updates.categories !== undefined) writeStorage('tmr_v19_categories', nextCats);
+    if (updates.targets !== undefined) writeStorage('tmr_v19_targets', nextTargets);
+    if (updates.closedMonths !== undefined) writeStorage('tmr_v19_closedMonths', nextClosedMonths);
+    writeStorage('tmr_v19_lastUpdated', nowIso);
 
     if (options.showToastMessage) {
       showToast(options.showToastMessage);
@@ -1402,6 +1476,7 @@ export default function App() {
   };
 
   const flushPendingSave = () => {
+    flushLocalStorageWrites();
     if (cloudSaveTimerRef.current) {
       clearTimeout(cloudSaveTimerRef.current);
       cloudSaveTimerRef.current = null;
@@ -1422,11 +1497,11 @@ export default function App() {
   // 🔴 FITUR TUTUP BUKU BULANAN (PERIOD LOCKING)
   // Menjaga data keuangan agar fix, sah, dan aman dari perubahan/salah ketik tidak sengaja
   // ==============================================================
-  const isMonthClosed = (dateStr) => {
+  const isMonthClosed = useCallback((dateStr) => {
     if (!dateStr) return false;
     const m = getPartitionMonth(dateStr);
-    return Boolean(stateRef.current.closedMonths && stateRef.current.closedMonths[m]);
-  };
+    return Boolean(closedMonths && closedMonths[m]);
+  }, [closedMonths]);
 
   const handleToggleCloseMonth = async (monthKey, shouldClose, note = '', closedBy = '') => {
     const current = { ...(stateRef.current.closedMonths || {}) };
@@ -3161,11 +3236,30 @@ export default function App() {
     return cat.items.filter(item => !isAdded(item.id));
   }, [selectedCatToAdd, categories, currentReport.activeItems, isAddingSusulan, susulanValidDate, activeType, lainItemDate, lainItemNote]);
 
+  // Indeks O(1) mutasi bank berdasarkan ID & tanggal untuk mempercepat tampilan Input/Cetak
+  const bankRowLookup = useMemo(() => {
+    const byId = new Map();
+    const byDate = new Map();
+    const safeBankRows = Array.isArray(bankRows) ? bankRows : [];
+    for (let i = 0; i < safeBankRows.length; i++) {
+      const r = safeBankRows[i];
+      if (!r) continue;
+      if (r.id) byId.set(r.id, r);
+      if (r.date) {
+        if (!byDate.has(r.date)) byDate.set(r.date, []);
+        byDate.get(r.date).push(r);
+      }
+    }
+    return { byId, byDate };
+  }, [bankRows]);
+
   const activeGroups = useMemo(() => {
+    if (topLevelRoute !== 'operasional' || (activeTab !== 'input' && activeTab !== 'print')) return [];
     if (!Array.isArray(categories)) return [];
     const activeI = Array.isArray(currentReport.activeItems) ? currentReport.activeItems : [];
     const cForm = currentReport.formData || {};
     const safeBankRows = Array.isArray(bankRows) ? bankRows : [];
+    const { byId: bankById, byDate: bankByDate } = bankRowLookup;
     const groups = [];
 
     const enrichItemAllocationsForDisplay = (ai) => {
@@ -3180,12 +3274,13 @@ export default function App() {
           let desc = ba.desc || ba.tenant || '';
           let matchedRow = null;
           if (!desc || desc === 'Mutasi Bank' || desc === 'Transaksi Sebelumnya' || !ba.tanggalSewa) {
-            matchedRow = safeBankRows.find(r =>
-              r && (
-                (ba.bankRowId && ba.bankRowId !== 'prior_0' && r.id === ba.bankRowId) ||
-                (ba.bankDate && r.date === ba.bankDate && Number(r.amount) >= Number(ba.amount || 0))
-              )
-            );
+            if (ba.bankRowId && ba.bankRowId !== 'prior_0') {
+              matchedRow = bankById.get(ba.bankRowId) || null;
+            }
+            if (!matchedRow && ba.bankDate) {
+              const dateCandidates = bankByDate.get(ba.bankDate) || [];
+              matchedRow = dateCandidates.find(r => Number(r.amount) >= Number(ba.amount || 0)) || null;
+            }
             if (matchedRow && (!desc || desc === 'Mutasi Bank' || desc === 'Transaksi Sebelumnya')) {
               desc = matchedRow.tenant
                 ? (matchedRow.location && matchedRow.location !== matchedRow.tenant ? `${matchedRow.tenant} - ${matchedRow.location}` : matchedRow.tenant)
@@ -3208,15 +3303,16 @@ export default function App() {
       if (isAllocatedItem && (hasBankLink || nominal > 0)) {
         const rowId = ai.originBankRowId || ai.bankMatchRowId || '';
         const bDate = ai.originBankDate || ai.bankMatchDate || '';
-        const matchedRow = safeBankRows.find(r => {
-          if (!r) return false;
-          if (rowId && r.id === rowId) return true;
-          if (Array.isArray(r.inputBaruAllocations) && r.inputBaruAllocations.some(a => a && a.date === reportDate && (a.itemKey === itemKey || a.itemKey === baseKey || a.itemId === (ai.itemId || ai.id)))) {
-            return true;
-          }
-          if (bDate && r.date === bDate && (nominal <= 0 || Number(r.amount) >= nominal)) return true;
-          return false;
-        });
+        let matchedRow = (rowId ? bankById.get(rowId) : null) || null;
+        if (!matchedRow && bDate) {
+          const dateCandidates = bankByDate.get(bDate) || [];
+          matchedRow = dateCandidates.find(r => nominal <= 0 || Number(r.amount) >= nominal) || null;
+        }
+        if (!matchedRow) {
+          matchedRow = safeBankRows.find(r =>
+            r && Array.isArray(r.inputBaruAllocations) && r.inputBaruAllocations.some(a => a && a.date === reportDate && (a.itemKey === itemKey || a.itemKey === baseKey || a.itemId === (ai.itemId || ai.id)))
+          ) || null;
+        }
 
         if (matchedRow || hasBankLink) {
           const desc = matchedRow?.tenant
@@ -3297,7 +3393,7 @@ export default function App() {
       return a.catIndex - b.catIndex;
     });
     return groups;
-  }, [categories, currentReport.activeItems, currentReport.formData, bankRows, reportDate, activeType]);
+  }, [topLevelRoute, activeTab, categories, currentReport.activeItems, currentReport.formData, bankRows, bankRowLookup, reportDate, activeType]);
 
   const { subtotals, grandTotal } = useMemo(() => {
     let gt = 0; const subs = {}; const cForm = currentReport.formData || {};
