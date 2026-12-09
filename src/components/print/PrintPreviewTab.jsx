@@ -570,6 +570,7 @@ export default function PrintPreviewTab({
           <FormatDinasStsuReport
             reportDate={reportDate}
             currentReport={currentReport}
+            allReports={allReports}
             activeGroups={activeGroups}
             subtotals={subtotals}
             computedStsuNo={computedStsuNo}

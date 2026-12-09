@@ -3932,6 +3932,22 @@ export default function App() {
                           ? baseBankRows[targetIndex].id
                           : (bankRow.id || `bank_${Date.now()}`);
 
+                        // Ambil info penyewa & tanggal sewa bersama dari pecahan yang memilih bukti API
+                        // (berguna saat 1 transfer gabungan dipecah mis. Fasilitas Tempat + Listrik)
+                        const sharedSiblingInfo = allocations.reduce((found, a) => {
+                          if (found) return found;
+                          const aApi = safeApis.find(x => String(x.id) === String(a.apiRefId));
+                          const tName = a.tenant || (aApi ? (aApi.nama_penyewa || aApi.namaPerusahaan || '') : '');
+                          if (tName) {
+                            return {
+                              tenant: tName,
+                              location: a.location || (aApi ? (aApi.lokasi_sewa || aApi.namaProduk || '') : ''),
+                              tanggalSewa: a.tanggalSewa || aApi?.tanggal_sewa || aApi?.tanggalPemakaian || ''
+                            };
+                          }
+                          return null;
+                        }, null);
+
                         allocations.forEach(alloc => {
                           const allocYmd = alloc.targetDate || ymd;
                           if (!newReports[allocYmd]) {
@@ -3984,7 +4000,8 @@ export default function App() {
                           // Untuk menjaga performa dan batas 1MB Firestore, URL base64 disimpan pada mutasi bank saja
                           const cleanProofUrl = isBase64Proof ? '' : rawProofUrl;
 
-                          const tenantLabel = alloc.tenant || (apiItem ? (apiItem.nama_penyewa || apiItem.namaPerusahaan || '') : '');
+                          const ownTenantLabel = alloc.tenant || (apiItem ? (apiItem.nama_penyewa || apiItem.namaPerusahaan || '') : '');
+                          const tenantLabel = ownTenantLabel || sharedSiblingInfo?.tenant || '';
                           const locationLabel = alloc.location || (apiItem ? (apiItem.lokasi_sewa || apiItem.namaProduk || '') : '');
                           const displayDesc = tenantLabel
                             ? (locationLabel && locationLabel !== tenantLabel ? `${tenantLabel} - ${locationLabel}` : tenantLabel)
@@ -4006,7 +4023,7 @@ export default function App() {
                             itemId: theItemId,
                             itemName: subItemName,
                             apiRefId: alloc.apiRefId || '',
-                            tanggalSewa: alloc.tanggalSewa || apiItem?.tanggal_sewa || apiItem?.tanggalPemakaian || '',
+                            tanggalSewa: alloc.tanggalSewa || apiItem?.tanggal_sewa || apiItem?.tanggalPemakaian || sharedSiblingInfo?.tanggalSewa || '',
                             proofUrl: cleanProofUrl
                           };
 

@@ -25,6 +25,163 @@ const PENGEMBANGAN_USAHA_TITLE = ['PENDAPATAN BLUD DARI PENGEMBANGAN USAHA'];
 
 const clean = (s = '') => String(s).replace(/\s*\n+\s*/g, ' ').trim();
 
+/**
+ * Mendeteksi apakah teks merupakan kode/deskripsi mentah mutasi bank (bukan nama penyewa),
+ * contoh: "059964USRBFAST 401000116258", "INC, BCA null ...", "Mutasi Bank", "SETT TRX ...".
+ */
+export const isRawBankMutationDesc = (text = '') => {
+  const s = clean(text);
+  if (!s) return true;
+  if (/^(mutasi\s*bank|mutasi\s*\(|transaksi\s*sebelumnya|tanpa\s*keterangan)$/i.test(s)) return true;
+  if (/^\d{4,}\s*[A-Z]{2,}/i.test(s)) return true;
+  if (/\b(usrbfast|bifast|bi-?fast|rtgs|sknbi|llg|sett\s*trx|trf\s*b|va\s*\d{6,})\b/i.test(s)) return true;
+  if (/^inc\s*,/i.test(s)) return true;
+  if (/^\d[\d\s\-/\.]{5,}$/.test(s)) return true;
+  return false;
+};
+
+/**
+ * Mengekstrak nama penyewa bersih dari objek alokasi mutasi bank.
+ * Mengabaikan kode mentah mutasi bank dan menghapus akhiran " - <lokasi>" bila diambil dari desc.
+ */
+export const extractCleanTenantName = (ba = {}) => {
+  if (!ba || typeof ba !== 'object') return '';
+  const directTenant = clean(ba.tenant || '');
+  if (directTenant && !isRawBankMutationDesc(directTenant)) {
+    return directTenant;
+  }
+  const rawDesc = clean(ba.desc || '');
+  if (rawDesc && !isRawBankMutationDesc(rawDesc)) {
+    const loc = clean(ba.location || '');
+    if (loc && rawDesc.toLowerCase().endsWith(` - ${loc.toLowerCase()}`)) {
+      const stripped = rawDesc.slice(0, rawDesc.length - loc.length - 3).trim();
+      if (stripped) return stripped;
+    }
+    const dashIdx = rawDesc.indexOf(' - ');
+    if (dashIdx > 0) {
+      const beforeDash = rawDesc.slice(0, dashIdx).trim();
+      if (beforeDash && !isRawBankMutationDesc(beforeDash)) return beforeDash;
+    }
+    return rawDesc;
+  }
+  return '';
+};
+
+/**
+ * Membangun indeks penyewa saudara (sibling) dari seluruh dokumen allReports berdasarkan
+ * bankRowId dan bankDate — berguna untuk transaksi gabungan (mis. 1 transfer Rp 600.000
+ * dipecah Rp 500.000 Fasilitas Tempat + Rp 100.000 Listrik) agar cetakan STSU Listrik
+ * tetap menampilkan nama penyewa dan tanggal pemakaian yang benar.
+ */
+export const buildSiblingTenantLookup = (allReports = {}, preferredDate = '') => {
+  const byRowId = new Map();
+  const byBankDate = new Map();
+
+  if (!allReports || typeof allReports !== 'object') {
+    return { byRowId, byBankDate };
+  }
+
+  const allDates = Object.keys(allReports);
+  const orderedDates = preferredDate && allReports[preferredDate]
+    ? [preferredDate, ...allDates.filter((d) => d !== preferredDate)]
+    : allDates;
+
+  const registerInfo = (rowId, bankDate, info) => {
+    if (!info || !info.tenant) return;
+    if (rowId && rowId !== 'prior_0') {
+      const prev = byRowId.get(rowId);
+      if (!prev || (!prev.tanggalSewa && info.tanggalSewa)) {
+        byRowId.set(rowId, {
+          tenant: prev?.tenant || info.tenant,
+          tanggalSewa: info.tanggalSewa || prev?.tanggalSewa || '',
+          apiRefId: info.apiRefId || prev?.apiRefId || ''
+        });
+      }
+    }
+    if (bankDate) {
+      const prev = byBankDate.get(bankDate);
+      if (!prev || (!prev.tanggalSewa && info.tanggalSewa)) {
+        byBankDate.set(bankDate, {
+          tenant: prev?.tenant || info.tenant,
+          tanggalSewa: info.tanggalSewa || prev?.tanggalSewa || '',
+          apiRefId: info.apiRefId || prev?.apiRefId || ''
+        });
+      }
+    }
+  };
+
+  for (let i = 0; i < orderedDates.length; i++) {
+    const dayData = allReports[orderedDates[i]];
+    if (!dayData || typeof dayData !== 'object') continue;
+    const docKeys = Object.keys(dayData);
+    for (let j = 0; j < docKeys.length; j++) {
+      const doc = dayData[docKeys[j]];
+      if (!doc || !Array.isArray(doc.activeItems)) continue;
+      for (let k = 0; k < doc.activeItems.length; k++) {
+        const ai = doc.activeItems[k];
+        if (!ai) continue;
+
+        if (Array.isArray(ai.bankAllocations)) {
+          for (let a = 0; a < ai.bankAllocations.length; a++) {
+            const ba = ai.bankAllocations[a];
+            if (!ba) continue;
+            const tenant = extractCleanTenantName(ba);
+            if (!tenant) continue;
+            registerInfo(ba.bankRowId || '', ba.bankDate || '', {
+              tenant,
+              tanggalSewa: ba.tanggalSewa || ba.tanggal_sewa || ba.tanggalPemakaian || ai.tanggalSewa || '',
+              apiRefId: ba.apiRefId || ai.apiRefId || ''
+            });
+          }
+        }
+
+        // Juga cek item tunggal yang memiliki catatan nama penyewa & bankMatchRowId
+        const itemTenant = !isRawBankMutationDesc(ai.itemNote) ? clean(ai.itemNote || '') : '';
+        if (itemTenant) {
+          const rid = ai.bankMatchRowId || ai.originBankRowId || '';
+          const bdate = ai.bankMatchDate || ai.originBankDate || '';
+          registerInfo(rid, bdate, {
+            tenant: itemTenant,
+            tanggalSewa: ai.tanggalSewa || ai.tanggal_sewa || ai.tanggalPemakaian || '',
+            apiRefId: ai.apiRefId || ''
+          });
+        }
+      }
+    }
+  }
+
+  return { byRowId, byBankDate };
+};
+
+/**
+ * Memperkaya satu objek alokasi mutasi bank dengan nama penyewa & tanggal sewa dari pecahan saudara
+ * (jika mutasi berasal dari 1 transfer gabungan Tempat + Listrik).
+ */
+export const enrichBankAllocationWithSibling = (ba = {}, siblingLookup = null) => {
+  if (!ba || typeof ba !== 'object') return ba;
+  const ownTenant = extractCleanTenantName(ba);
+  const sibling = siblingLookup
+    ? (
+        (ba.bankRowId && ba.bankRowId !== 'prior_0' ? siblingLookup.byRowId.get(ba.bankRowId) : null) ||
+        (ba.bankDate ? siblingLookup.byBankDate.get(ba.bankDate) : null) ||
+        null
+      )
+    : null;
+
+  const resolvedTenant = ownTenant || sibling?.tenant || '';
+  const resolvedTanggalSewa =
+    ba.tanggalSewa || ba.tanggal_sewa || ba.tanggalPemakaian || sibling?.tanggalSewa || '';
+  const resolvedApiRefId = ba.apiRefId || sibling?.apiRefId || '';
+
+  return {
+    ...ba,
+    tenant: resolvedTenant || ba.tenant || '',
+    desc: resolvedTenant || ba.desc || '',
+    tanggalSewa: resolvedTanggalSewa,
+    apiRefId: resolvedApiRefId
+  };
+};
+
 const joinNote = (items) =>
   items
     .map((i) => clean(i.note))

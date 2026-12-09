@@ -1,6 +1,14 @@
 import React, { useMemo } from 'react';
 import { safeString, formatRp, terbilang, formatTanggalTtd, parseYmd, getActiveItemKey } from '../../utils/formatters';
-import { resolveStsuTemplate, isTicketCategory, isExcludedFromFormatDinas, resolveTanggalSewa } from '../../utils/stsuTemplates';
+import {
+  resolveStsuTemplate,
+  isTicketCategory,
+  isExcludedFromFormatDinas,
+  resolveTanggalSewa,
+  buildSiblingTenantLookup,
+  enrichBankAllocationWithSibling,
+  isRawBankMutationDesc
+} from '../../utils/stsuTemplates';
 
 const capitalizeFirst = (s = '') => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
@@ -27,6 +35,7 @@ const formatRpDinas = (val) => {
 export default function FormatDinasStsuReport({
   reportDate,
   currentReport = {},
+  allReports = {},
   activeGroups = [],
   subtotals = {},
   computedStsuNo = '',
@@ -37,6 +46,12 @@ export default function FormatDinasStsuReport({
   isMonthClosed = false
 }) {
   const signatureDateStr = currentReport.signatureDate || reportDate || '';
+
+  // Indeks nama penyewa & tanggal sewa dari pecahan mutasi saudara (mis. 1 transfer Tempat + Listrik)
+  const siblingTenantLookup = useMemo(
+    () => buildSiblingTenantLookup(allReports, reportDate),
+    [allReports, reportDate]
+  );
 
   const pages = useMemo(() => {
     const formData = currentReport.formData || {};
@@ -50,12 +65,41 @@ export default function FormatDinasStsuReport({
       const rawItems = (group.activeItems || [])
         .map((item) => {
           const itemId = item.id || item.itemId || 'direct';
+
+          // Perkaya rincian alokasi per penyewa dari mutasi saudara (bila gabungan Tempat + Listrik)
+          const enrichedAllocations = Array.isArray(item.bankAllocations)
+            ? item.bankAllocations.map((rawBa) => {
+                const ba = enrichBankAllocationWithSibling(rawBa, siblingTenantLookup);
+                const baPayload = { ...ba, note: ba.tenant || ba.desc || '' };
+                const baSewaVal = resolveTanggalSewa(baPayload, group, reportDate);
+                const baYmd = parseYmd ? (parseYmd(baSewaVal) || baSewaVal) : baSewaVal;
+                return {
+                  ...ba,
+                  tanggalSewa: baSewaVal,
+                  itemDateText: baYmd ? formatTanggalTtd(baYmd) : ''
+                };
+              })
+            : [];
+
           let note = item.itemNote || group.itemNote || '';
-          if (!note && Array.isArray(item.bankAllocations) && item.bankAllocations.length > 0) {
-            note = item.bankAllocations
+          if ((!note || isRawBankMutationDesc(note)) && enrichedAllocations.length > 0) {
+            const allocNames = enrichedAllocations
               .map((ba) => ba.tenant || ba.desc)
-              .filter(Boolean)
-              .join(', ');
+              .filter(Boolean);
+            if (allocNames.length > 0) {
+              note = allocNames.join(', ');
+            }
+          }
+          if (!note || isRawBankMutationDesc(note)) {
+            const siblingHit =
+              (item.bankMatchRowId ? siblingTenantLookup.byRowId.get(item.bankMatchRowId) : null) ||
+              (item.originBankRowId ? siblingTenantLookup.byRowId.get(item.originBankRowId) : null) ||
+              (item.bankMatchDate ? siblingTenantLookup.byBankDate.get(item.bankMatchDate) : null) ||
+              (item.originBankDate ? siblingTenantLookup.byBankDate.get(item.originBankDate) : null) ||
+              null;
+            if (siblingHit?.tenant) {
+              note = siblingHit.tenant;
+            }
           }
 
           // Pencarian nominal transaksi komprehensif
@@ -116,26 +160,13 @@ export default function FormatDinasStsuReport({
           // Ambil tanggal pemakaian berdasarkan Tanggal Sewa nyata secara presisi
           const itemPayload = {
             ...item,
+            bankAllocations: enrichedAllocations,
             note: note || item.itemNote || '',
             name: displayName
           };
           const tanggalSewaVal = resolveTanggalSewa(itemPayload, group, reportDate);
           const ymdSewa = parseYmd ? (parseYmd(tanggalSewaVal) || tanggalSewaVal) : tanggalSewaVal;
           const itemDateText = ymdSewa ? formatTanggalTtd(ymdSewa) : '';
-
-          // Rincian alokasi per penyewa bila ada multiple allocations
-          const enrichedAllocations = Array.isArray(item.bankAllocations)
-            ? item.bankAllocations.map((ba) => {
-                const baPayload = { ...ba, note: ba.tenant || ba.desc || '' };
-                const baSewaVal = resolveTanggalSewa(baPayload, group, reportDate);
-                const baYmd = parseYmd ? (parseYmd(baSewaVal) || baSewaVal) : baSewaVal;
-                return {
-                  ...ba,
-                  tanggalSewa: baSewaVal,
-                  itemDateText: baYmd ? formatTanggalTtd(baYmd) : ''
-                };
-              })
-            : [];
 
           return {
             id: itemId,
@@ -225,7 +256,7 @@ export default function FormatDinasStsuReport({
     });
 
     return generatedPages;
-  }, [activeGroups, currentReport.formData, subtotals, reportDate]);
+  }, [activeGroups, currentReport.formData, subtotals, reportDate, siblingTenantLookup]);
 
   const signatureText = signatureDateStr ? formatTanggalTtd(signatureDateStr) : '';
 
