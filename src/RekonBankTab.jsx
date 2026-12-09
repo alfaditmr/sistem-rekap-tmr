@@ -5,7 +5,7 @@ import {
   Filter, Trash2, Edit, RotateCcw, Zap, Sparkles, Calendar, ChevronLeft, ChevronRight, ListFilter, Check, Cloud, Lock 
 } from 'lucide-react';
 import MultiDateCalendar from './MultiDateCalendar';
-import { getGlobalApiDataCache } from './utils/reportDataHelper';
+import { getGlobalApiDataCache, mergeApiItemsIntoGlobalCache } from './utils/reportDataHelper';
 
 export default function RekonBankTab({ 
   bankRows = [], 
@@ -590,6 +590,7 @@ export default function RekonBankTab({
       
       if (fasRes && fasRes.data && fasRes.data.length > 0) {
         const newFasilitas = fasRes.data.map(d => ({...d, source: 'Fasilitas'})).filter(isPaidApiItem);
+        mergeApiItemsIntoGlobalCache(newFasilitas, 'Fasilitas');
         setApiData(prev => [...prev.filter(d => d.source !== 'Fasilitas' && isPaidApiItem(d)), ...newFasilitas]);
         alert(`Berhasil memuat ${newFasilitas.length} transaksi Fasilitas terverifikasi (tanggal ${apiDate}).`);
       } else {
@@ -615,6 +616,7 @@ export default function RekonBankTab({
       
       if (proRes && proRes.data && proRes.data.length > 0) {
         const newPromo = proRes.data.map(d => ({...d, source: 'Promo'})).filter(isPaidApiItem);
+        mergeApiItemsIntoGlobalCache(newPromo, 'Promo');
         setApiData(prev => [...prev.filter(d => d.source !== 'Promo' && isPaidApiItem(d)), ...newPromo]);
         alert(`Berhasil memuat ${newPromo.length} transaksi Promo terverifikasi (tanggal ${apiDate}).`);
       } else {

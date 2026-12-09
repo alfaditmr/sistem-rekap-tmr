@@ -7,6 +7,29 @@ import { formatRp, safeString, getDayName, getActiveItemKey } from './formatters
 
 // In-Memory Global Cache untuk API data (Fasilitas & Promo) agar sinkron instan di semua komponen
 let _inMemoryApiData = null;
+const API_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 jam agar tidak membebani Fast Origin Transfer Vercel
+const API_LAST_SYNC_KEY = 'tmr_apiData_lastSyncAt';
+const _inFlightApiSync = {};
+
+const readApiLastSyncMap = () => {
+  if (typeof window === 'undefined' || !window.localStorage) return {};
+  try {
+    const raw = localStorage.getItem(API_LAST_SYNC_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+};
+
+const writeApiLastSyncMap = (updates = {}) => {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    const next = { ...readApiLastSyncMap(), ...updates };
+    localStorage.setItem(API_LAST_SYNC_KEY, JSON.stringify(next));
+  } catch (e) {}
+};
 
 export const setGlobalApiDataCache = (data) => {
   if (Array.isArray(data)) {
@@ -44,31 +67,118 @@ export const getGlobalApiDataCache = () => {
   return [];
 };
 
-export const fetchApiDataBackground = async () => {
-  try {
-    const [fasRes, proRes] = await Promise.all([
-      fetch('https://sistem-informasi-ragunan.vercel.app/api/fasilitas?date=semua').then(r => r.json()).catch(() => null),
-      fetch('https://sistem-informasi-ragunan.vercel.app/api/promo?date=semua').then(r => r.json()).catch(() => null)
-    ]);
-    const newFas = (fasRes?.data || []).map(d => ({ ...d, source: 'Fasilitas' })).filter(isPaidApiItem);
-    const newPro = (proRes?.data || []).map(d => ({ ...d, source: 'Promo' })).filter(isPaidApiItem);
-    if (newFas.length > 0 || newPro.length > 0) {
-      const existing = getGlobalApiDataCache();
-      const merged = [
-        ...existing.filter(d => d.source !== 'Fasilitas' && d.source !== 'Promo'),
-        ...newFas,
-        ...newPro
-      ].filter(isPaidApiItem);
-      _inMemoryApiData = merged;
-      try {
-        localStorage.setItem('tmr_apiData', JSON.stringify(merged));
-      } catch (e) {}
-      return merged;
-    }
-  } catch (e) {
-    console.warn('fetchApiDataBackground error:', e);
+/**
+ * Menggabungkan data API hasil tarikan per tanggal (mis. dari Rekon Bank) ke cache global
+ * secara inkremental (tanpa menarik ?date=semua) agar hemat Fast Origin Transfer Vercel.
+ */
+export const mergeApiItemsIntoGlobalCache = (newItems = [], sourceName = '') => {
+  if (!Array.isArray(newItems) || newItems.length === 0) return getGlobalApiDataCache();
+  const validNew = newItems
+    .map((d) => (sourceName && !d.source ? { ...d, source: sourceName } : d))
+    .filter(isPaidApiItem);
+  if (validNew.length === 0) return getGlobalApiDataCache();
+
+  const existing = getGlobalApiDataCache();
+  const byKey = new Map();
+  existing.forEach((item, idx) => {
+    const k = item && item.id !== undefined && item.id !== null ? `${item.source || ''}::${String(item.id)}` : `existing_${idx}`;
+    byKey.set(k, item);
+  });
+  validNew.forEach((item, idx) => {
+    const k = item && item.id !== undefined && item.id !== null ? `${item.source || ''}::${String(item.id)}` : `new_${Date.now()}_${idx}`;
+    byKey.set(k, item);
+  });
+
+  const merged = Array.from(byKey.values());
+  _inMemoryApiData = merged;
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      localStorage.setItem('tmr_apiData', JSON.stringify(merged));
+    } catch (e) {}
   }
-  return getGlobalApiDataCache();
+  return merged;
+};
+
+/**
+ * Sinkronisasi data API Fasilitas / Promo secara hemat kuota:
+ * - Memakai TTL cache 6 jam + deduplikasi request bersamaan (in-flight).
+ * - Hanya menarik endpoint sumber yang diminta ('Fasilitas' atau 'Promo'), bukan keduanya sekaligus,
+ *   kecuali diminta secara eksplisit (force: true).
+ */
+export const fetchApiDataBackground = async (options = {}) => {
+  const { force = false, source = 'all' } = options || {};
+  const existing = getGlobalApiDataCache();
+  const syncMap = readApiLastSyncMap();
+  const now = Date.now();
+
+  const needFasilitas =
+    (source === 'all' || source === 'Fasilitas') &&
+    (force ||
+      !existing.some((d) => d.source === 'Fasilitas') ||
+      !syncMap.Fasilitas ||
+      now - Number(syncMap.Fasilitas) > API_CACHE_TTL_MS);
+
+  const needPromo =
+    (source === 'all' || source === 'Promo') &&
+    (force ||
+      !existing.some((d) => d.source === 'Promo') ||
+      !syncMap.Promo ||
+      now - Number(syncMap.Promo) > API_CACHE_TTL_MS);
+
+  if (!needFasilitas && !needPromo) {
+    return existing;
+  }
+
+  const flightKey = `${needFasilitas ? 'F' : ''}${needPromo ? 'P' : ''}`;
+  if (_inFlightApiSync[flightKey]) {
+    return _inFlightApiSync[flightKey];
+  }
+
+  const job = (async () => {
+    try {
+      const [fasRes, proRes] = await Promise.all([
+        needFasilitas
+          ? fetch('https://sistem-informasi-ragunan.vercel.app/api/fasilitas?date=semua').then((r) => r.json()).catch(() => null)
+          : Promise.resolve(null),
+        needPromo
+          ? fetch('https://sistem-informasi-ragunan.vercel.app/api/promo?date=semua').then((r) => r.json()).catch(() => null)
+          : Promise.resolve(null)
+      ]);
+
+      const latestExisting = getGlobalApiDataCache();
+      let nextList = latestExisting;
+      const syncUpdates = {};
+
+      if (needFasilitas && fasRes && Array.isArray(fasRes.data)) {
+        const newFas = fasRes.data.map((d) => ({ ...d, source: 'Fasilitas' })).filter(isPaidApiItem);
+        nextList = [...nextList.filter((d) => d.source !== 'Fasilitas'), ...newFas];
+        syncUpdates.Fasilitas = Date.now();
+      }
+      if (needPromo && proRes && Array.isArray(proRes.data)) {
+        const newPro = proRes.data.map((d) => ({ ...d, source: 'Promo' })).filter(isPaidApiItem);
+        nextList = [...nextList.filter((d) => d.source !== 'Promo'), ...newPro];
+        syncUpdates.Promo = Date.now();
+      }
+
+      if (Object.keys(syncUpdates).length > 0) {
+        const cleaned = nextList.filter(isPaidApiItem);
+        _inMemoryApiData = cleaned;
+        try {
+          localStorage.setItem('tmr_apiData', JSON.stringify(cleaned));
+        } catch (e) {}
+        writeApiLastSyncMap(syncUpdates);
+        return cleaned;
+      }
+    } catch (e) {
+      console.warn('fetchApiDataBackground error:', e);
+    } finally {
+      delete _inFlightApiSync[flightKey];
+    }
+    return getGlobalApiDataCache();
+  })();
+
+  _inFlightApiSync[flightKey] = job;
+  return job;
 };
 
 // Tarif standar resmi TMR (untuk estimasi jumlah pengunjung jika hanya tersimpan nominal)

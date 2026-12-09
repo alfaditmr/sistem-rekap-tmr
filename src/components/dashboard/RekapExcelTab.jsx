@@ -187,10 +187,18 @@ export default function RekapExcelTab({
   // State untuk API data Fasilitas & Promo di level RekapExcelTab
   const [apiData, setApiData] = useState(() => getGlobalApiDataCache());
 
-  // Background fetch API jika membuka laporan fasilitas atau promo
+  // Gunakan cache lokal lebih dulu agar tidak membebani Fast Origin Transfer Vercel;
+  // hanya tarik satu sumber terkait jika cache lokal untuk sumber tersebut masih benar-benar kosong.
   useEffect(() => {
-    if (selectedReportType === 'pemakaian_tempat' || selectedReportType === 'rekap_promo') {
-      fetchApiDataBackground().then((res) => {
+    if (selectedReportType !== 'pemakaian_tempat' && selectedReportType !== 'rekap_promo') return;
+    const neededSource = selectedReportType === 'pemakaian_tempat' ? 'Fasilitas' : 'Promo';
+    const cached = getGlobalApiDataCache();
+    if (cached.length > 0) {
+      setApiData(cached);
+    }
+    const hasSourceCache = cached.some((d) => d.source === neededSource);
+    if (!hasSourceCache) {
+      fetchApiDataBackground({ force: false, source: neededSource }).then((res) => {
         if (res && res.length > 0) {
           setApiData(res);
         }

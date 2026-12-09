@@ -35,56 +35,24 @@ export default function FasilitasPromoTable({
     setActiveData(data);
   }, [data]);
 
-  // Background auto-sync data dari API web fasilitas/promo untuk menjamin tanggal pemakaian dan detail terbaru selalu sinkron
-  useEffect(() => {
-    let isMounted = true;
-    const autoSync = async () => {
-      try {
-        const merged = await fetchApiDataBackground();
-        if (isMounted && merged && merged.length > 0) {
-          if (onApiDataUpdate) onApiDataUpdate(merged);
-          const isFas = reportType === 'pemakaian_tempat';
-          if (isFas) {
-            const updated = getPemakaianTempatData(allReports, categories, monthStr || activeData?.monthStr || '', bankRows, merged);
-            setActiveData(updated);
-          } else {
-            const updated = getPromoMediaData(allReports, categories, monthStr || activeData?.monthStr || '', bankRows, merged);
-            setActiveData(updated);
-          }
-        }
-      } catch (e) {
-        // Abaikan jika offline / koneksi lambat, data lokal tetap digunakan
-      }
-    };
-    autoSync();
-    return () => { isMounted = false; };
-  }, [reportType, monthStr]);
+  // Hindari auto-fetch berulang ke API saat pindah bulan/mount agar hemat Fast Origin Transfer Vercel.
+  // Data langsung menggunakan cache lokal (tmr_apiData) dan bisa diperbarui manual lewat tombol Sync API.
 
   const handleSyncApiFasilitas = async () => {
+    if (apiLoading) return;
     setApiLoading(true);
     setApiStatusMsg('Menghubungi API Fasilitas Ragunan...');
     try {
-      const url = `https://sistem-informasi-ragunan.vercel.app/api/fasilitas?date=semua`;
-      const res = await fetch(url);
-      const json = await res.json();
-      if (json && json.data && json.data.length > 0) {
-        const newFas = json.data.map(d => ({ ...d, source: 'Fasilitas' }));
-        let existing = [];
-        try {
-          const saved = localStorage.getItem('tmr_apiData');
-          if (saved) existing = JSON.parse(saved);
-        } catch (e) {}
-        const merged = [...existing.filter(d => d.source !== 'Fasilitas'), ...newFas];
-        try {
-          localStorage.setItem('tmr_apiData', JSON.stringify(merged));
-        } catch (e) {}
+      const merged = await fetchApiDataBackground({ force: true, source: 'Fasilitas' });
+      const fasCount = (merged || []).filter((d) => d.source === 'Fasilitas').length;
+      if (merged && merged.length > 0) {
         setGlobalApiDataCache(merged);
         if (onApiDataUpdate) onApiDataUpdate(merged);
 
         // Hitung ulang data laporan fasilitas dengan API data terbaru
         const updated = getPemakaianTempatData(allReports, categories, monthStr || activeData?.monthStr || '', bankRows, merged);
         setActiveData(updated);
-        setApiStatusMsg(`Berhasil memuat ${newFas.length} transaksi Fasilitas dari API!`);
+        setApiStatusMsg(`Berhasil memuat ${fasCount} transaksi Fasilitas dari API!`);
         setTimeout(() => setApiStatusMsg(''), 4000);
       } else {
         setApiStatusMsg('Tidak ada data dari API fasilitas.');
@@ -99,30 +67,20 @@ export default function FasilitasPromoTable({
   };
 
   const handleSyncApiPromo = async () => {
+    if (apiLoading) return;
     setApiLoading(true);
     setApiStatusMsg('Menghubungi API Promo Ragunan...');
     try {
-      const url = `https://sistem-informasi-ragunan.vercel.app/api/promo?date=semua`;
-      const res = await fetch(url);
-      const json = await res.json();
-      if (json && json.data && json.data.length > 0) {
-        const newPromo = json.data.map(d => ({ ...d, source: 'Promo' }));
-        let existing = [];
-        try {
-          const saved = localStorage.getItem('tmr_apiData');
-          if (saved) existing = JSON.parse(saved);
-        } catch (e) {}
-        const merged = [...existing.filter(d => d.source !== 'Promo'), ...newPromo];
-        try {
-          localStorage.setItem('tmr_apiData', JSON.stringify(merged));
-        } catch (e) {}
+      const merged = await fetchApiDataBackground({ force: true, source: 'Promo' });
+      const promoCount = (merged || []).filter((d) => d.source === 'Promo').length;
+      if (merged && merged.length > 0) {
         setGlobalApiDataCache(merged);
         if (onApiDataUpdate) onApiDataUpdate(merged);
 
         // Hitung ulang data laporan promo dengan API data terbaru
         const updated = getPromoMediaData(allReports, categories, monthStr || activeData?.monthStr || '', bankRows, merged);
         setActiveData(updated);
-        setApiStatusMsg(`Berhasil memuat ${newPromo.length} transaksi Promo dari API!`);
+        setApiStatusMsg(`Berhasil memuat ${promoCount} transaksi Promo dari API!`);
         setTimeout(() => setApiStatusMsg(''), 4000);
       } else {
         setApiStatusMsg('Tidak ada data dari API promo.');

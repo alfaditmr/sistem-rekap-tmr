@@ -40,7 +40,6 @@ import {
   formatDetailsTooltip
 } from './utils/formatters';
 import { STANDARD_FACILITY_ITEMS, ensureStandardFacilityCategories } from './utils/categoryHelper';
-import { fetchApiDataBackground } from './utils/reportDataHelper';
 import { hasBankMutationConnection, resolveReportItemNominal } from './utils/bankConnectionStatus';
 
 // ==========================================
@@ -878,7 +877,7 @@ export default function App() {
   const reportCategories = ['E-Ticketing Old Gate', 'Ticket Online', 'Ticket Vending Machine (TVM)', 'E-Ticketing New Gate'];
 
   useEffect(() => {
-    fetchApiDataBackground();
+    // Hindari auto-fetch ?date=semua ke API Fasilitas/Promo saat halaman dibuka agar menghemat Fast Origin Transfer Vercel.
     if (typeof document !== 'undefined') {
       const script = document.createElement('script');
       script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
