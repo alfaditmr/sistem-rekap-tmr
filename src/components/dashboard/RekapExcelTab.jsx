@@ -60,7 +60,7 @@ import {
 } from '../../utils/masterRekapOrder';
 import { resolveEffectiveSignatures } from '../../utils/signatureResolver';
 import { isFotoSatwaText, isJuruFotoText } from '../../utils/stsuTemplates';
-import { resolveRekonSusulanPlacement } from '../../utils/rekonSusulanHelper';
+import { resolveRekonSusulanPlacement, formatTanggalSusulanId } from '../../utils/rekonSusulanHelper';
 
 // 5 Kategori Laporan Utama (Mengacu Folder 'format laporan')
 const REPORT_CATEGORIES = [
@@ -718,6 +718,7 @@ export default function RekapExcelTab({
           hari: '',
           tanggal: '',
           dateStr: dateStr,
+          validDate: sus.validDate || dateStr,
           docDateStr: sus.docDateStr || slot.docDateStr,
           docTypeKey: sus.docTypeKey || slot.docTypeKey,
           isSusulan: true,
@@ -738,26 +739,93 @@ export default function RekapExcelTab({
   };
 
   // 3. Data Generator: Rekapitulasi Keseluruhan Channel Mitra (Old Gate, New Gate, TVM, Online)
+  // Mengagregasi langsung dari 4 generator rekon masing-masing channel (termasuk baris susulan)
+  // agar nominal total & per channel 100% sinkron dengan laporan rekon masing-masing channel.
   const generateAllChannelsRekonData = () => {
     const [yearStr, monthStr] = safeReportMonth.split('-');
     const year = parseInt(yearStr, 10);
     const month = parseInt(monthStr, 10);
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const shortDays = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
-    const channelData = getChannelTransactionRecapData(allReports, categories, safeReportMonth);
-    const cRows = channelData.rows || [];
-    const cTotals = channelData.totals || {};
+    const oldGateRekon = generateRekonData('E-Ticketing Old Gate');
+    const newGateRekon = generateRekonData('E-Ticketing New Gate');
+    const tvmRekon = generateRekonData('Ticket Vending Machine (TVM)');
+    const onlineRekon = generateRekonData('Ticket Online');
 
-    const rows = cRows.map((r, idx) => {
-      const dateStr = r.dateStr;
+    const indexByDate = (rekonRows = []) => {
+      const daily = {};
+      const susulan = {};
+      rekonRows.forEach((r) => {
+        if (!r || !r.dateStr) return;
+        if (r.isSusulan) {
+          if (!susulan[r.dateStr]) susulan[r.dateStr] = [];
+          susulan[r.dateStr].push(r);
+        } else {
+          daily[r.dateStr] = r;
+        }
+      });
+      return { daily, susulan };
+    };
+
+    const oldIdx = indexByDate(oldGateRekon.rows);
+    const newIdx = indexByDate(newGateRekon.rows);
+    const tvmIdx = indexByDate(tvmRekon.rows);
+    const onlIdx = indexByDate(onlineRekon.rows);
+
+    const rows = [];
+    let rowNum = 1;
+    const totals = {
+      oldGateTrx: 0,
+      oldGateNominal: 0,
+      gateTrx: 0,
+      gateNominal: 0,
+      tvmTrx: 0,
+      tvmNominal: 0,
+      onlineTrx: 0,
+      onlineNominal: 0,
+      totalTrx: 0,
+      grandTotalNominal: 0
+    };
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateObj = new Date(year, month - 1, d);
+      const dayOfWeek = dateObj.getDay();
+      const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+
+      const oldRow = oldIdx.daily[dateStr];
+      const newRow = newIdx.daily[dateStr];
+      const tvmRow = tvmIdx.daily[dateStr];
+      const onlRow = onlIdx.daily[dateStr];
+
+      const oldGateTrx = Number(oldRow?.trxQty || 0);
+      const oldGateNominal = Number(oldRow?.nominal || 0);
+      const gateTrx = Number(newRow?.trxQty || 0);
+      const gateNominal = Number(newRow?.nominal || 0);
+      const tvmTrx = Number(tvmRow?.trxQty || 0);
+      const tvmNominal = Number(tvmRow?.nominal || 0);
+      const onlineTrx = Number(onlRow?.trxQty || 0);
+      const onlineNominal = Number(onlRow?.nominal || 0);
+
+      const totalTrx = oldGateTrx + gateTrx + tvmTrx + onlineTrx;
+      const totalNominal = oldGateNominal + gateNominal + tvmNominal + onlineNominal;
+
       const dayAll = allReports[dateStr] || {};
       const typeData = dayAll.utama || (Object.keys(dayAll).length > 0 ? dayAll[Object.keys(dayAll)[0]] : {});
       const rawPelimpahan = typeData?.signatureDate || dateStr;
       const rawOfficer = typeData?.rekonOfficer || rekonOfficerName;
 
+      const daySusulanList = [
+        ...(oldIdx.susulan[dateStr] || []).map((s) => ({ channel: 'oldGate', row: s })),
+        ...(newIdx.susulan[dateStr] || []).map((s) => ({ channel: 'gate', row: s })),
+        ...(tvmIdx.susulan[dateStr] || []).map((s) => ({ channel: 'tvm', row: s })),
+        ...(onlIdx.susulan[dateStr] || []).map((s) => ({ channel: 'online', row: s }))
+      ];
+
       let formattedPelimpahan = '';
       let keterangan = '';
 
-      if (r.totalNominal > 0) {
+      if (totalNominal > 0) {
         const parts = rawPelimpahan.split('-');
         if (parts.length === 3) {
           formattedPelimpahan = `${parts[2]}-${parts[1]}-${parts[0]}`;
@@ -769,40 +837,108 @@ export default function RekapExcelTab({
         }
       }
 
-      if (r.isMonday && r.totalNominal === 0) {
+      if (dayOfWeek === 1 && totalNominal === 0 && daySusulanList.length === 0) {
         keterangan = 'TMR Tutup ( Libur satwa )';
       }
 
-      return {
-        no: idx + 1,
-        day: r.day,
-        hari: r.dayName,
-        tanggal: `${String(r.day).padStart(2, '0')}-${String(month).padStart(2, '0')}-${year}`,
-        dateStr: dateStr,
+      rows.push({
+        no: rowNum++,
+        day: d,
+        hari: shortDays[dayOfWeek],
+        tanggal: `${String(d).padStart(2, '0')}-${String(month).padStart(2, '0')}-${year}`,
+        dateStr,
         docDateStr: dateStr,
         docTypeKey: 'utama',
-        oldGateTrx: r.oldGateTrx,
-        oldGateNominal: r.oldGateNominal,
-        gateTrx: r.gateTrx,
-        gateNominal: r.gateNominal,
-        tvmTrx: r.tvmTrx,
-        tvmNominal: r.tvmNominal,
-        onlineTrx: r.onlineTrx,
-        onlineNominal: r.onlineNominal,
-        totalTrx: r.totalTrx,
-        totalNominal: r.totalNominal,
+        isSusulan: false,
+        susulanKeys: null,
+        oldGateTrx,
+        oldGateNominal,
+        gateTrx,
+        gateNominal,
+        tvmTrx,
+        tvmNominal,
+        onlineTrx,
+        onlineNominal,
+        totalTrx,
+        totalNominal,
         rawPelimpahan,
         rawOfficer,
         pelimpahan: formattedPelimpahan,
         keterangan
-      };
-    });
+      });
+
+      totals.oldGateTrx += oldGateTrx;
+      totals.oldGateNominal += oldGateNominal;
+      totals.gateTrx += gateTrx;
+      totals.gateNominal += gateNominal;
+      totals.tvmTrx += tvmTrx;
+      totals.tvmNominal += tvmNominal;
+      totals.onlineTrx += onlineTrx;
+      totals.onlineNominal += onlineNominal;
+      totals.totalTrx += totalTrx;
+      totals.grandTotalNominal += totalNominal;
+
+      // Sisipkan baris susulan per channel tepat di bawah tanggal berkenaan
+      daySusulanList.forEach(({ channel, row: s }) => {
+        const nom = Number(s.nominal || 0);
+        if (nom <= 0) return;
+
+        const susOldNom = channel === 'oldGate' ? nom : 0;
+        const susNewNom = channel === 'gate' ? nom : 0;
+        const susTvmNom = channel === 'tvm' ? nom : 0;
+        const susOnlNom = channel === 'online' ? nom : 0;
+
+        const originDateLabel = s.validDate ? formatTanggalSusulanId(s.validDate) : '';
+        let susKet = originDateLabel
+          ? `Susulan transaksi tanggal ${originDateLabel}`
+          : (s.keterangan || 'Susulan transaksi');
+        if (
+          s.keterangan &&
+          /Dilimpahkan di bulan berikutnya/i.test(s.keterangan) &&
+          !/Dilimpahkan di bulan berikutnya/i.test(susKet)
+        ) {
+          susKet = `${susKet} (Dilimpahkan di bulan berikutnya)`;
+        }
+
+        rows.push({
+          no: rowNum++,
+          day: d,
+          hari: '',
+          tanggal: 'Susulan',
+          dateStr,
+          docDateStr: s.docDateStr || dateStr,
+          docTypeKey: s.docTypeKey || 'utama',
+          isSusulan: true,
+          susulanKeys: s.susulanKeys || null,
+          oldGateTrx: 0,
+          oldGateNominal: susOldNom,
+          gateTrx: 0,
+          gateNominal: susNewNom,
+          tvmTrx: 0,
+          tvmNominal: susTvmNom,
+          onlineTrx: 0,
+          onlineNominal: susOnlNom,
+          totalTrx: 0,
+          totalNominal: nom,
+          rawPelimpahan: s.rawPelimpahan || dateStr,
+          rawOfficer: s.rawOfficer || rekonOfficerName,
+          pelimpahan: s.pelimpahan || '',
+          keterangan: susKet
+        });
+
+        totals.oldGateNominal += susOldNom;
+        totals.gateNominal += susNewNom;
+        totals.tvmNominal += susTvmNom;
+        totals.onlineNominal += susOnlNom;
+        totals.grandTotalNominal += nom;
+      });
+    }
 
     return {
       rows,
-      totals: cTotals,
-      grandTotalTrx: cTotals.totalTrx || 0,
-      grandTotalNominal: cTotals.grandTotalNominal || 0,
+      totals,
+      grandTotalTrx: totals.totalTrx,
+      grandTotalNominal: totals.grandTotalNominal,
       year,
       month
     };
@@ -1774,12 +1910,21 @@ export default function RekapExcelTab({
                     </thead>
                     <tbody>
                       {rows.map((r, i) => (
-                        <tr key={i} className="hover:bg-indigo-50/40 transition-colors">
-                          <td className="sticky-col px-3 py-1.5 border border-gray-300 text-center font-medium text-gray-800 z-10 bg-white">
+                        <tr
+                          key={i}
+                          className={
+                            r.isSusulan
+                              ? 'bg-amber-50/40 hover:bg-amber-50/80 transition-colors'
+                              : 'hover:bg-indigo-50/40 transition-colors'
+                          }
+                        >
+                          <td className={`sticky-col px-3 py-1.5 border border-gray-300 text-center font-medium text-gray-800 z-10 ${r.isSusulan ? 'bg-amber-50/80' : 'bg-white'}`}>
                             {r.no}
                           </td>
                           <td className="px-2 py-1.5 border border-gray-300 text-center text-gray-600">{r.hari}</td>
-                          <td className="px-2 py-1.5 border border-gray-300 text-center text-gray-700 font-mono">{r.tanggal}</td>
+                          <td className={`px-2 py-1.5 border border-gray-300 text-center ${r.isSusulan ? 'text-amber-800 font-semibold italic' : 'text-gray-700 font-mono'}`}>
+                            {r.tanggal}
+                          </td>
                           
                           {/* Old Gate */}
                           <td className="px-2 py-1.5 border border-gray-300 text-right font-mono text-purple-900 bg-purple-50/20">
@@ -1831,7 +1976,7 @@ export default function RekapExcelTab({
                                     type="date"
                                     value={r.rawPelimpahan}
                                     onChange={(e) =>
-                                      handleUpdateRekonRow(r.docDateStr || r.dateStr, false, null, 'signatureDate', e.target.value, r.docTypeKey)
+                                      handleUpdateRekonRow(r.docDateStr || r.dateStr, Boolean(r.isSusulan), r.susulanKeys || null, 'signatureDate', e.target.value, r.docTypeKey)
                                     }
                                     className="bg-transparent border border-transparent hover:border-gray-200 text-center outline-none cursor-pointer focus:ring-1 focus:ring-indigo-500 rounded px-1 py-0.5 text-xs text-gray-800 font-mono w-[115px] m-0"
                                   />
@@ -1839,7 +1984,7 @@ export default function RekapExcelTab({
                                     type="text"
                                     value={r.rawOfficer}
                                     onChange={(e) =>
-                                      handleUpdateRekonRow(r.docDateStr || r.dateStr, false, null, 'rekonOfficer', e.target.value, r.docTypeKey)
+                                      handleUpdateRekonRow(r.docDateStr || r.dateStr, Boolean(r.isSusulan), r.susulanKeys || null, 'rekonOfficer', e.target.value, r.docTypeKey)
                                     }
                                     placeholder="Petugas Rekon"
                                     className="bg-transparent border-b-2 border-yellow-400 outline-none focus:border-indigo-500 rounded-none px-1 text-[10px] font-bold text-indigo-700 text-center w-[100px] placeholder-indigo-300 m-0"
