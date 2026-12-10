@@ -267,8 +267,10 @@ export const buildRealisasiReportData = ({
 
   // 2. Tentukan sumber per bulan (Jan..Des):
   //    - Di luar rentang startMonth..endMonth => 0 (out_of_range)
-  //    - Bulan Desember 2026 (monthNo === 12) & seluruh tahun 2027+ SELALU 100% mengikuti data live di sistem (allReports)
-  //    - Bulan Jan–Nov 2026: pakai data live sistem bila sudah ada inputan; bila masih kosong, pakai baseline Excel 2026
+  //    - Tahun 2026 bulan Jan–Nov (monthNo <= 11): terkunci persis mengikuti data resmi s.d. 30 November 2026
+  //      dari file "realisasi s.d november 2026.xlsx" agar tidak terganggu input parsial/uji coba sebelumnya.
+  //    - Tahun 2026 bulan Desember (monthNo === 12) & seluruh tahun 2027+:
+  //      100% diambil secara otomatis & real-time dari data STSU harian di aplikasi (allReports).
   const finalMonthlyByItem = {};
   REALISASI_ITEMS_DEF.forEach((it) => {
     finalMonthlyByItem[it.id] = Array(12).fill(0);
@@ -283,18 +285,16 @@ export const buildRealisasiReportData = ({
       continue;
     }
 
-    const isDecember2026 = targetYear === 2026 && monthNo === 12;
-
-    if (liveMonthHasData[m] || isDecember2026) {
-      monthSources[m] = liveMonthHasData[m] ? 'live' : 'empty';
-      REALISASI_ITEMS_DEF.forEach((it) => {
-        finalMonthlyByItem[it.id][m] = liveMonthlyByItem[it.id][m];
-      });
-    } else if (targetYear === 2026 && useBaseline2026 && monthNo <= 11) {
+    if (targetYear === 2026 && useBaseline2026 && monthNo <= 11) {
       monthSources[m] = 'baseline2026';
       REALISASI_ITEMS_DEF.forEach((it) => {
         const arr = BASELINE_2026_MONTHLY[it.id];
         finalMonthlyByItem[it.id][m] = Array.isArray(arr) ? Number(arr[m] || 0) : 0;
+      });
+    } else if (liveMonthHasData[m]) {
+      monthSources[m] = 'live';
+      REALISASI_ITEMS_DEF.forEach((it) => {
+        finalMonthlyByItem[it.id][m] = liveMonthlyByItem[it.id][m];
       });
     } else {
       monthSources[m] = 'empty';

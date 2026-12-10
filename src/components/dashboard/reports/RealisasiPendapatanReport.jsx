@@ -202,8 +202,8 @@ export default function RealisasiPendapatanReport({
           {Number(year) === 2026 ? (
             <span>
               Periode <strong>{meta.periodRangeText}</strong> —{' '}
-              <strong>{meta.baselineMonthCount} bulan</strong> melanjutkan baseline Excel 2026 &amp;{' '}
-              <strong>{meta.liveMonthCount} bulan</strong> otomatis real-time dari data STSU harian aplikasi.
+              <strong>Januari s.d. 30 November 2026</strong> sesuai data resmi realisasi s.d. November 2026 &amp;{' '}
+              <strong>Desember 2026</strong> otomatis real-time dari data STSU harian aplikasi.
             </span>
           ) : (
             <span>
