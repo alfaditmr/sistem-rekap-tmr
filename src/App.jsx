@@ -3762,13 +3762,36 @@ export default function App() {
           </div>
 
           {topLevelRoute === 'target' && (
-            <div className="max-w-4xl mx-auto px-4 py-6 w-full animate-in fade-in slide-in-from-bottom-4">
-              <TargetManager
-                categories={categories}
-                targets={targets}
-                setTargets={setTargets}
-                formatRp={formatRp}
-              />
+            <div className="max-w-7xl mx-auto px-4 py-6 w-full animate-in fade-in slide-in-from-bottom-4">
+              <ErrorBoundary onGoHome={() => setTopLevelRoute('home')}>
+                <TargetManager
+                  categories={categories}
+                  allReports={allReports}
+                  targets={targets}
+                  setTargets={setTargets}
+                  realisasiTargets={targets?._realisasiByYear || {}}
+                  onSaveRealisasiTargets={(yearKey, yearTargets) => {
+                    const prevTargets = stateRef.current.targets || {};
+                    const nextTargets = {
+                      ...prevTargets,
+                      _realisasiByYear: {
+                        ...(prevTargets._realisasiByYear || {}),
+                        [String(yearKey)]: yearTargets
+                      }
+                    };
+                    saveState({ targets: nextTargets }, {
+                      immediate: true,
+                      showToastMessage: `Target / Rencana APBD Tahun ${yearKey} berhasil disimpan ke Cloud!`
+                    });
+                  }}
+                  onOpenRealisasiReport={() => {
+                    setDashboardTab('rekap');
+                    setSelectedReportType('realisasi_pendapatan');
+                    setTopLevelRoute('dashboard');
+                  }}
+                  formatRp={formatRp}
+                />
+              </ErrorBoundary>
             </div>
           )}
 
