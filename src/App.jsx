@@ -41,6 +41,7 @@ import {
 } from './utils/formatters';
 import { STANDARD_FACILITY_ITEMS, ensureStandardFacilityCategories } from './utils/categoryHelper';
 import { hasBankMutationConnection, resolveReportItemNominal } from './utils/bankConnectionStatus';
+import { applyTransitInjectionToReport } from './utils/transitInjectionHelper';
 
 // ==========================================
 // 🔴 FUNGSI PEMANGGILAN API GEMINI (LLM) 
@@ -3178,54 +3179,36 @@ export default function App() {
     const baseBankRows = stateRef.current.bankRows;
     let newBankRows = baseBankRows;
 
-    // Jika user memilih timpa (overwrite), kembalikan mutasi bank yang sebelumnya terhubung ke pending
-    if (transitModal.isOverwriting && Array.isArray(typeData.activeItems)) {
-      const rowIdsToPending = [];
-      typeData.activeItems.forEach(it => {
-        if (it && it.bankMatched) {
-          if (Array.isArray(it.bankMatchRowIds)) rowIdsToPending.push(...it.bankMatchRowIds);
-          else if (it.bankMatchRowId) rowIdsToPending.push(it.bankMatchRowId);
-        }
-      });
-      if (rowIdsToPending.length > 0) {
-        newBankRows = baseBankRows.map(r => {
-          if (rowIdsToPending.includes(r.id)) {
-            const updated = { ...r, status: 'pending' };
-            delete updated.linkedTo;
-            delete updated.matchedTo;
-            return updated;
-          }
-          return r;
-        });
-        setBankRows(newBankRows);
-      }
-    }
-
-    let newItems = transitModal.isOverwriting ? [] : [...(typeData.activeItems || [])];
-    let newFormData = transitModal.isOverwriting ? {} : { ...(typeData.formData || {}) };
-
-    transitModal.data.forEach(t => {
-      if (t.mappedCat && t.mappedItem) {
-
-        const finalNote = activeType === 'lain' ? (lainItemNote || '') : '';
-        const key = getActiveItemKey(t.mappedCat, t.mappedItem, isAddingSusulan, susulanValidDate, lainItemDate, finalNote);
-        const exists = newItems.find(i => getActiveItemKey(i.catId, i.itemId, i.isSusulan, i.validDate, i.itemDate, i.itemNote) === key);
-
-        if (!exists) {
-          newItems.push({
-            catId: t.mappedCat,
-            itemId: t.mappedItem,
-            isSusulan: isAddingSusulan,
-            validDate: susulanValidDate,
-            itemDate: lainItemDate,
-            itemNote: finalNote
-          });
-        }
-
-        // Agregasi akhir saat disuntikkan ke STSU form
-        newFormData[key] = (newFormData[key] || 0) + Number(t.amount);
-      }
+    // Mode timpa (overwrite) hanya menimpa kategori yang ditarik (bukan menghapus seluruh data tanggal tsb),
+    // serta hanya melepaskan mutasi bank yang eksklusif terhubung ke item yang ditimpa.
+    const {
+      newItems,
+      newFormData,
+      rowIdsToPending
+    } = applyTransitInjectionToReport({
+      existingActiveItems: typeData.activeItems || [],
+      existingFormData: typeData.formData || {},
+      incomingMappedData: transitModal.data || [],
+      isOverwriting: Boolean(transitModal.isOverwriting),
+      activeType,
+      isAddingSusulan,
+      susulanValidDate,
+      lainItemDate,
+      lainItemNote
     });
+
+    if (rowIdsToPending.length > 0) {
+      newBankRows = baseBankRows.map(r => {
+        if (rowIdsToPending.includes(r.id)) {
+          const updated = { ...r, status: 'pending' };
+          delete updated.linkedTo;
+          delete updated.matchedTo;
+          return updated;
+        }
+        return r;
+      });
+      setBankRows(newBankRows);
+    }
 
     typeData.activeItems = newItems;
     typeData.formData = newFormData;

@@ -152,7 +152,7 @@ export default function TransitModal({
             </div>
             <h3 className="text-xl font-black text-gray-800 mb-3">Data Sudah Terisi</h3>
             <p className="text-gray-600 mb-8 text-sm">
-              Sudah ada data STSU yang tersimpan pada tanggal ini. Apakah data sebelumnya akan <strong>ditimpa</strong> dengan data baru dari {transitModal.source === '3a' ? '3A' : 'IWM'}?
+              Sudah ada data STSU yang tersimpan pada tanggal ini. Mode <strong>Timpa</strong> hanya akan menimpa kategori yang ditarik dari <strong>{transitModal.source === '3a' ? '3A' : 'IWM'}</strong> (data kategori lain di tanggal ini tetap aman).
             </p>
             
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
