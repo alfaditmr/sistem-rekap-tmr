@@ -51,6 +51,7 @@ import PengunjungReportTable from './reports/PengunjungReportTable';
 import TicketingReportTable from './reports/TicketingReportTable';
 import FasilitasPromoTable from './reports/FasilitasPromoTable';
 import StsuKasDaerahTable from './reports/StsuKasDaerahTable';
+import RealisasiPendapatanReport from './reports/RealisasiPendapatanReport';
 import PelimpahanBankModal from '../pelimpahan/PelimpahanBankModal';
 import {
   RETRIBUSI_STANDARD_ROWS,
@@ -61,6 +62,8 @@ import {
 import { resolveEffectiveSignatures } from '../../utils/signatureResolver';
 import { isFotoSatwaText, isJuruFotoText } from '../../utils/stsuTemplates';
 import { resolveRekonSusulanPlacement, formatTanggalSusulanId } from '../../utils/rekonSusulanHelper';
+import { buildRealisasiReportData } from '../../utils/realisasiReportHelper';
+import { exportRealisasiMultiSheetExcel } from '../../utils/realisasiExcelExporter';
 
 // 5 Kategori Laporan Utama (Mengacu Folder 'format laporan')
 const REPORT_CATEGORIES = [
@@ -72,7 +75,8 @@ const REPORT_CATEGORIES = [
     tagColor: 'bg-blue-100 text-blue-800',
     reports: [
       { id: 'rekapitulasi', name: 'Master Rekapitulasi Harian', subtitle: 'Format INPUT 2026.xls (Harian 1-31 & Mingguan)', formatCode: 'INPUT 2026.xls' },
-      { id: 'rekap_stsu', name: 'STSU Kas Daerah (Jagir)', subtitle: 'Format REKAP STSU PENDAPATAN 2026.xls', formatCode: 'REKAP STSU PENDAPATAN 2026.xls' }
+      { id: 'rekap_stsu', name: 'STSU Kas Daerah (Jagir)', subtitle: 'Format REKAP STSU PENDAPATAN 2026.xls', formatCode: 'REKAP STSU PENDAPATAN 2026.xls' },
+      { id: 'realisasi_pendapatan', name: 'Realisasi Pendapatan (3 Sheet)', subtitle: 'Format REALISASI 01 S.D 7 DESEMBER 2026.xlsx (TH, Rincian, APBD)', formatCode: 'REALISASI 2026.xls (3 Sheet)' }
     ]
   },
   {
@@ -141,11 +145,25 @@ export default function RekapExcelTab({
   currentReport = {},
   signatures = {},
   closedMonths = {},
+  realisasiTargets = {},
+  onSaveRealisasiTargets,
   handleUpdateRekonRow
 }) {
   const safeReportMonth = (excelReportMonth && typeof excelReportMonth === 'string' && excelReportMonth.includes('-'))
     ? excelReportMonth.trim()
     : getLocalYMD().substring(0, 7);
+
+  // State khusus rentang tanggal Laporan Realisasi Pendapatan (3 Sheet)
+  const [realisasiYear, setRealisasiYear] = useState(() => {
+    const yr = parseInt(safeReportMonth.split('-')[0], 10);
+    return Number.isFinite(yr) ? yr : 2026;
+  });
+  const [realisasiDateFrom, setRealisasiDateFrom] = useState(() => `${parseInt(safeReportMonth.split('-')[0], 10) || 2026}-01-01`);
+  const [realisasiDateTo, setRealisasiDateTo] = useState(() => {
+    const today = getLocalYMD();
+    const yr = parseInt(safeReportMonth.split('-')[0], 10) || 2026;
+    return today.startsWith(`${yr}-`) ? today : `${yr}-12-31`;
+  });
 
   const effectiveSignatures = useMemo(
     () =>
@@ -162,7 +180,7 @@ export default function RekapExcelTab({
 
   // Active Main Category
   const [activeMainCategory, setActiveMainCategory] = useState(() => {
-    if (selectedReportType === 'rekapitulasi' || selectedReportType === 'rekap_stsu') return 'stsu_rekap';
+    if (selectedReportType === 'rekapitulasi' || selectedReportType === 'rekap_stsu' || selectedReportType === 'realisasi_pendapatan') return 'stsu_rekap';
     if (['pengunjung_tmr', 'pengunjung_pps', 'pengunjung_tsa'].includes(selectedReportType)) return 'pengunjung_wahana';
     if (['eticketing', 'gate_report', 'rekap_transaksi_channel'].includes(selectedReportType)) return 'ticketing_gate';
     if (['pemakaian_tempat', 'rekap_promo'].includes(selectedReportType)) return 'fasilitas_promo';
@@ -171,7 +189,7 @@ export default function RekapExcelTab({
 
   // Sinkronkan kategori aktif saat selectedReportType berganti
   useEffect(() => {
-    if (selectedReportType === 'rekapitulasi' || selectedReportType === 'rekap_stsu') {
+    if (selectedReportType === 'rekapitulasi' || selectedReportType === 'rekap_stsu' || selectedReportType === 'realisasi_pendapatan') {
       setActiveMainCategory('stsu_rekap');
     } else if (['pengunjung_tmr', 'pengunjung_pps', 'pengunjung_tsa'].includes(selectedReportType)) {
       setActiveMainCategory('pengunjung_wahana');
@@ -1283,6 +1301,19 @@ export default function RekapExcelTab({
       case 'rekap_stsu':
         exportStsuKasDaerahExcel(getStsuKasDaerahData(allReports, categories, safeReportMonth), effectiveSignatures);
         break;
+      case 'realisasi_pendapatan':
+        exportRealisasiMultiSheetExcel(
+          buildRealisasiReportData({
+            allReports,
+            categories,
+            year: realisasiYear,
+            dateFrom: realisasiDateFrom,
+            dateTo: realisasiDateTo,
+            customTargets: realisasiTargets
+          }),
+          effectiveSignatures
+        );
+        break;
       case 'pengunjung_tmr':
         exportPengunjungTmrExcel(getPengunjungTmrData(allReports, categories, safeReportMonth), effectiveSignatures);
         break;
@@ -1344,6 +1375,15 @@ export default function RekapExcelTab({
         return generateExcelData();
       case 'rekap_stsu':
         return getStsuKasDaerahData(allReports, categories, safeReportMonth);
+      case 'realisasi_pendapatan':
+        return buildRealisasiReportData({
+          allReports,
+          categories,
+          year: realisasiYear,
+          dateFrom: realisasiDateFrom,
+          dateTo: realisasiDateTo,
+          customTargets: realisasiTargets
+        });
       case 'pengunjung_tmr':
         return getPengunjungTmrData(allReports, categories, safeReportMonth);
       case 'pengunjung_pps':
@@ -1376,7 +1416,7 @@ export default function RekapExcelTab({
         return generateRekonData(selectedReportType);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dashboardTab, selectedReportType, safeReportMonth, allReports, categories, bankRows, apiData, rekonOfficerName, closedMonths]);
+  }, [dashboardTab, selectedReportType, safeReportMonth, allReports, categories, bankRows, apiData, rekonOfficerName, closedMonths, realisasiYear, realisasiDateFrom, realisasiDateTo, realisasiTargets]);
 
   if (dashboardTab && dashboardTab !== 'rekap') return null;
 
@@ -1580,6 +1620,24 @@ export default function RekapExcelTab({
         <div className="p-0 overflow-x-auto">
           {(() => {
             // A. Laporan Rekapitulasi Master (mengikuti urutan resmi sheet bulanan INPUT 2026.xls)
+            if (selectedReportType === 'realisasi_pendapatan') {
+              return (
+                <RealisasiPendapatanReport
+                  reportData={activeReportData}
+                  year={realisasiYear}
+                  setYear={setRealisasiYear}
+                  dateFrom={realisasiDateFrom}
+                  setDateFrom={setRealisasiDateFrom}
+                  dateTo={realisasiDateTo}
+                  setDateTo={setRealisasiDateTo}
+                  signatures={effectiveSignatures}
+                  customTargets={realisasiTargets}
+                  onSaveRealisasiTargets={onSaveRealisasiTargets}
+                  onDownloadExcel={handleUniversalDownload}
+                />
+              );
+            }
+
             if (selectedReportType === 'rekapitulasi') {
               const {
                 columnStructure,

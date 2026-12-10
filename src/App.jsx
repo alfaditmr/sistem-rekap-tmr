@@ -4956,6 +4956,21 @@ export default function App() {
                   currentReport={currentReport}
                   signatures={signatures}
                   closedMonths={closedMonths}
+                  realisasiTargets={targets?._realisasiByYear || {}}
+                  onSaveRealisasiTargets={(yearKey, yearTargets) => {
+                    const prevTargets = stateRef.current.targets || {};
+                    const nextTargets = {
+                      ...prevTargets,
+                      _realisasiByYear: {
+                        ...(prevTargets._realisasiByYear || {}),
+                        [String(yearKey)]: yearTargets
+                      }
+                    };
+                    saveState({ targets: nextTargets }, {
+                      immediate: true,
+                      showToastMessage: `Target / Rencana APBD Tahun ${yearKey} berhasil disimpan ke Cloud!`
+                    });
+                  }}
                   handleUpdateRekonRow={handleUpdateRekonRow}
                 />
               </ErrorBoundary>
