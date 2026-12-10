@@ -786,7 +786,7 @@ export default function FormatRekonChannelReport({
             margin-top: 18px !important;
           }
           .rekon-portrait-sheet .rekon-ttd-space {
-            height: 56px !important;
+            height: 76px !important;
           }
           .rekon-rombongan-sheet {
             width: 100% !important;
@@ -1048,7 +1048,7 @@ export default function FormatRekonChannelReport({
                 <div className="font-normal leading-normal">
                   {safeString(signatures?.leftRole || 'Kepala Seksi Pelayanan dan Informasi')}
                 </div>
-                <div className="h-16 sm:h-20 rekon-ttd-space"></div>
+                <div className="h-[84px] sm:h-[98px] rekon-ttd-space"></div>
                 <div className="leading-normal">
                   <div className="font-normal">
                     {safeString(signatures?.leftName || 'Afriana Pulungan, S.Si., M.AP.')}
@@ -1066,7 +1066,7 @@ export default function FormatRekonChannelReport({
                 <div className="font-normal leading-normal">
                   {safeString(signatures?.rightRole || 'Bendahara Penerimaan')}
                 </div>
-                <div className="h-16 sm:h-20 rekon-ttd-space"></div>
+                <div className="h-[84px] sm:h-[98px] rekon-ttd-space"></div>
                 <div className="leading-normal">
                   <div className="font-normal">
                     {safeString(signatures?.rightName || 'Evi Irmawati')}
