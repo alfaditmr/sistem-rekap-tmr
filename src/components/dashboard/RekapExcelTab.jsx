@@ -146,7 +146,9 @@ export default function RekapExcelTab({
   signatures = {},
   closedMonths = {},
   realisasiTargets = {},
+  realisasiTargetLocks = {},
   onSaveRealisasiTargets,
+  onUpdateRealisasiTargetLock,
   handleUpdateRekonRow
 }) {
   const safeReportMonth = (excelReportMonth && typeof excelReportMonth === 'string' && excelReportMonth.includes('-'))
@@ -1632,7 +1634,9 @@ export default function RekapExcelTab({
                   setDateTo={setRealisasiDateTo}
                   signatures={effectiveSignatures}
                   customTargets={realisasiTargets}
+                  targetLocks={realisasiTargetLocks}
                   onSaveRealisasiTargets={onSaveRealisasiTargets}
+                  onUpdateRealisasiTargetLock={onUpdateRealisasiTargetLock}
                   onDownloadExcel={handleUniversalDownload}
                 />
               );

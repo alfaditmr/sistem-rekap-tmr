@@ -3770,18 +3770,45 @@ export default function App() {
                   targets={targets}
                   setTargets={setTargets}
                   realisasiTargets={targets?._realisasiByYear || {}}
-                  onSaveRealisasiTargets={(yearKey, yearTargets) => {
+                  realisasiTargetLocks={targets?._realisasiLockByYear || {}}
+                  onSaveRealisasiTargets={(yearKey, yearTargets, lockPayload) => {
                     const prevTargets = stateRef.current.targets || {};
                     const nextTargets = {
                       ...prevTargets,
                       _realisasiByYear: {
                         ...(prevTargets._realisasiByYear || {}),
                         [String(yearKey)]: yearTargets
+                      },
+                      ...(lockPayload
+                        ? {
+                            _realisasiLockByYear: {
+                              ...(prevTargets._realisasiLockByYear || {}),
+                              [String(yearKey)]: lockPayload
+                            }
+                          }
+                        : {})
+                    };
+                    saveState({ targets: nextTargets }, {
+                      immediate: true,
+                      showToastMessage: lockPayload?.locked
+                        ? `Target ${lockPayload.revisionType || 'APBD'} Tahun ${yearKey} disimpan & DIKUNCI di Cloud!`
+                        : `Target / Rencana APBD Tahun ${yearKey} berhasil disimpan ke Cloud!`
+                    });
+                  }}
+                  onUpdateRealisasiTargetLock={(yearKey, lockPayload) => {
+                    const prevTargets = stateRef.current.targets || {};
+                    const nextTargets = {
+                      ...prevTargets,
+                      _realisasiLockByYear: {
+                        ...(prevTargets._realisasiLockByYear || {}),
+                        [String(yearKey)]: lockPayload
                       }
                     };
                     saveState({ targets: nextTargets }, {
                       immediate: true,
-                      showToastMessage: `Target / Rencana APBD Tahun ${yearKey} berhasil disimpan ke Cloud!`
+                      showToastMessage: lockPayload?.locked
+                        ? `Target ${lockPayload.revisionType || 'APBD'} Tahun ${yearKey} berhasil DIKUNCI di Cloud!`
+                        : `Kunci target Tahun ${yearKey} dibuka — siap untuk revisi APBD-P.`
                     });
                   }}
                   onOpenRealisasiReport={() => {
@@ -4963,18 +4990,45 @@ export default function App() {
                   signatures={signatures}
                   closedMonths={closedMonths}
                   realisasiTargets={targets?._realisasiByYear || {}}
-                  onSaveRealisasiTargets={(yearKey, yearTargets) => {
+                  realisasiTargetLocks={targets?._realisasiLockByYear || {}}
+                  onSaveRealisasiTargets={(yearKey, yearTargets, lockPayload) => {
                     const prevTargets = stateRef.current.targets || {};
                     const nextTargets = {
                       ...prevTargets,
                       _realisasiByYear: {
                         ...(prevTargets._realisasiByYear || {}),
                         [String(yearKey)]: yearTargets
+                      },
+                      ...(lockPayload
+                        ? {
+                            _realisasiLockByYear: {
+                              ...(prevTargets._realisasiLockByYear || {}),
+                              [String(yearKey)]: lockPayload
+                            }
+                          }
+                        : {})
+                    };
+                    saveState({ targets: nextTargets }, {
+                      immediate: true,
+                      showToastMessage: lockPayload?.locked
+                        ? `Target ${lockPayload.revisionType || 'APBD'} Tahun ${yearKey} disimpan & DIKUNCI di Cloud!`
+                        : `Target / Rencana APBD Tahun ${yearKey} berhasil disimpan ke Cloud!`
+                    });
+                  }}
+                  onUpdateRealisasiTargetLock={(yearKey, lockPayload) => {
+                    const prevTargets = stateRef.current.targets || {};
+                    const nextTargets = {
+                      ...prevTargets,
+                      _realisasiLockByYear: {
+                        ...(prevTargets._realisasiLockByYear || {}),
+                        [String(yearKey)]: lockPayload
                       }
                     };
                     saveState({ targets: nextTargets }, {
                       immediate: true,
-                      showToastMessage: `Target / Rencana APBD Tahun ${yearKey} berhasil disimpan ke Cloud!`
+                      showToastMessage: lockPayload?.locked
+                        ? `Target ${lockPayload.revisionType || 'APBD'} Tahun ${yearKey} berhasil DIKUNCI di Cloud!`
+                        : `Kunci target Tahun ${yearKey} dibuka — siap untuk revisi APBD-P.`
                     });
                   }}
                   handleUpdateRekonRow={handleUpdateRekonRow}

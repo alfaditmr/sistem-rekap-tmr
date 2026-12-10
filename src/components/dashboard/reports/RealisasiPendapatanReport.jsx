@@ -14,7 +14,9 @@ import {
   Copy,
   CheckCircle2,
   Eye,
-  EyeOff
+  EyeOff,
+  Lock,
+  Unlock
 } from 'lucide-react';
 import { formatRp, formatTanggalTtd, getLocalYMD, safeString } from '../../../utils/formatters';
 import {
@@ -51,13 +53,31 @@ export default function RealisasiPendapatanReport({
   setDateTo,
   signatures = {},
   customTargets = {},
+  targetLocks = {},
   onSaveRealisasiTargets,
+  onUpdateRealisasiTargetLock,
   onDownloadExcel
 }) {
   const [activeSheet, setActiveSheet] = useState('sheet1'); // 'sheet1' | 'sheet2' | 'sheet3'
   const [showMonthlyCols, setShowMonthlyCols] = useState(false);
   const [showTargetEditor, setShowTargetEditor] = useState(false);
   const [draftTargets, setDraftTargets] = useState({});
+  const [revisionTypeDraft, setRevisionTypeDraft] = useState('APBD');
+
+  const currentYearLock = useMemo(() => {
+    const raw = targetLocks?.[String(year)];
+    if (!raw || typeof raw !== 'object') {
+      return { locked: false, revisionType: 'APBD', note: '', updatedAt: '' };
+    }
+    return {
+      locked: Boolean(raw.locked),
+      revisionType: raw.revisionType === 'APBD-P' ? 'APBD-P' : 'APBD',
+      note: String(raw.note || ''),
+      updatedAt: String(raw.updatedAt || '')
+    };
+  }, [targetLocks, year]);
+
+  const isTargetLocked = currentYearLock.locked;
 
   const availableYears = useMemo(() => {
     const base = [2026, 2027, 2028];
@@ -70,26 +90,50 @@ export default function RealisasiPendapatanReport({
   const openTargetEditor = () => {
     const cur = getEffectiveRealisasiTargets(year, customTargets?.[String(year)]);
     setDraftTargets(cur);
+    setRevisionTypeDraft(currentYearLock.revisionType || 'APBD');
     setShowTargetEditor(true);
   };
 
-  const handleSaveTargets = (e) => {
-    e.preventDefault();
+  const handleSaveTargets = (e, lockAfterSave = false) => {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (isTargetLocked) return;
     if (typeof onSaveRealisasiTargets === 'function') {
       const cleaned = {};
       REALISASI_ITEMS_DEF.forEach((it) => {
         cleaned[it.id] = Number(draftTargets[it.id]) || 0;
       });
-      onSaveRealisasiTargets(String(year), cleaned);
+      onSaveRealisasiTargets(String(year), cleaned, {
+        ...currentYearLock,
+        locked: lockAfterSave,
+        revisionType: revisionTypeDraft === 'APBD-P' ? 'APBD-P' : 'APBD',
+        updatedAt: new Date().toISOString()
+      });
     }
     setShowTargetEditor(false);
   };
 
+  const handleToggleModalLock = () => {
+    if (isTargetLocked) {
+      if (!window.confirm(`Buka kunci target pendapatan Tahun ${year} untuk revisi APBD-P?`)) return;
+      if (typeof onUpdateRealisasiTargetLock === 'function') {
+        onUpdateRealisasiTargetLock(String(year), {
+          ...currentYearLock,
+          locked: false,
+          updatedAt: new Date().toISOString()
+        });
+      }
+    } else {
+      handleSaveTargets(null, true);
+    }
+  };
+
   const handleCopyFrom2026 = () => {
+    if (isTargetLocked) return;
     setDraftTargets({ ...DEFAULT_TARGETS_2026 });
   };
 
   const handleResetYearTargets = () => {
+    if (isTargetLocked) return;
     if (Number(year) === 2026) {
       setDraftTargets({ ...DEFAULT_TARGETS_2026 });
     } else {
@@ -181,9 +225,14 @@ export default function RealisasiPendapatanReport({
           <button
             type="button"
             onClick={openTargetEditor}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1.5 transition-colors"
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold border flex items-center gap-1.5 transition-colors ${
+              isTargetLocked
+                ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
+                : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300'
+            }`}
           >
-            <Edit3 size={14} /> Atur Rencana / APBD {year}
+            {isTargetLocked ? <Lock size={14} /> : <Edit3 size={14} />}
+            {isTargetLocked ? `Target ${currentYearLock.revisionType} ${year} (Terkunci)` : `Atur Rencana / ${currentYearLock.revisionType} ${year}`}
           </button>
           <button
             type="button"
@@ -230,7 +279,14 @@ export default function RealisasiPendapatanReport({
 
         <div className="bg-white rounded-xl border border-blue-200 p-3.5 shadow-2xs">
           <div className="flex items-center justify-between text-[11px] font-bold text-blue-700 uppercase">
-            <span>Target APBD {year}</span>
+            <span className="flex items-center gap-1.5">
+              Target {currentYearLock.revisionType} {year}
+              {isTargetLocked && (
+                <span className="inline-flex items-center gap-0.5 text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 normal-case">
+                  <Lock size={9} /> Terkunci
+                </span>
+              )}
+            </span>
             <Target size={15} />
           </div>
           <div className="text-lg font-black text-blue-900 mt-1 font-mono">
@@ -743,31 +799,62 @@ export default function RealisasiPendapatanReport({
             </div>
 
             <div className="px-5 py-2.5 bg-slate-50 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-bold text-slate-700">
-                Total Target Draft:{' '}
-                <span className="text-emerald-700 font-mono font-black">
-                  Rp {formatRp(Object.values(draftTargets).reduce((s, v) => s + (Number(v) || 0), 0))}
+              <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-slate-700">
+                <span>
+                  Total Target Draft:{' '}
+                  <span className="text-emerald-700 font-mono font-black">
+                    Rp {formatRp(Object.values(draftTargets).reduce((s, v) => s + (Number(v) || 0), 0))}
+                  </span>
                 </span>
+                {!isTargetLocked && (
+                  <select
+                    value={revisionTypeDraft}
+                    onChange={(e) => setRevisionTypeDraft(e.target.value)}
+                    className="bg-white border border-gray-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 outline-none"
+                  >
+                    <option value="APBD">APBD Murni</option>
+                    <option value="APBD-P">APBD-P (Perubahan)</option>
+                  </select>
+                )}
               </div>
-              <div className="flex items-center gap-2">
-                {Number(year) !== 2026 && (
+              <div className="flex flex-wrap items-center gap-2">
+                {isTargetLocked ? (
                   <button
                     type="button"
-                    onClick={handleCopyFrom2026}
-                    className="px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 flex items-center gap-1"
+                    onClick={handleToggleModalLock}
+                    className="px-3 py-1 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white flex items-center gap-1.5"
                   >
-                    <Copy size={12} /> Salin Target 2026
+                    <Unlock size={13} /> Buka Kunci (Revisi APBD-P)
                   </button>
+                ) : (
+                  <>
+                    {Number(year) !== 2026 && (
+                      <button
+                        type="button"
+                        onClick={handleCopyFrom2026}
+                        className="px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 flex items-center gap-1"
+                      >
+                        <Copy size={12} /> Salin Target 2026
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleResetYearTargets}
+                      className="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-gray-600 border border-gray-300 hover:bg-gray-100 flex items-center gap-1"
+                    >
+                      <RotateCcw size={12} /> {Number(year) === 2026 ? 'Reset Default 2026' : 'Kosongkan (0)'}
+                    </button>
+                  </>
                 )}
-                <button
-                  type="button"
-                  onClick={handleResetYearTargets}
-                  className="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-gray-600 border border-gray-300 hover:bg-gray-100 flex items-center gap-1"
-                >
-                  <RotateCcw size={12} /> {Number(year) === 2026 ? 'Reset Default 2026' : 'Kosongkan (0)'}
-                </button>
               </div>
             </div>
+
+            {isTargetLocked && (
+              <div className="px-5 py-2 bg-emerald-50 border-b border-emerald-200 text-xs text-emerald-900 flex items-center gap-2 font-medium">
+                <Lock size={14} className="text-emerald-700 shrink-0" />
+                Target {currentYearLock.revisionType} Tahun {year} sedang terkunci (Read-Only). Klik tombol <strong>Buka Kunci (Revisi APBD-P)</strong> di atas jika ada perubahan tengah tahun.
+              </div>
+            )}
 
             <div className="flex-1 overflow-y-auto p-5 space-y-5">
               {RETRIBUSI_GROUPS.map((grp) => (
@@ -793,6 +880,7 @@ export default function RealisasiPendapatanReport({
                             type="number"
                             min="0"
                             step="1"
+                            disabled={isTargetLocked}
                             value={draftTargets[it.id] ?? 0}
                             onChange={(e) =>
                               setDraftTargets((prev) => ({
@@ -800,7 +888,7 @@ export default function RealisasiPendapatanReport({
                                 [it.id]: Number(e.target.value) || 0
                               }))
                             }
-                            className="w-44 border border-gray-300 rounded-lg px-2.5 py-1 text-right font-mono font-bold text-gray-900 focus:border-blue-500 outline-none"
+                            className="w-44 border border-gray-300 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed rounded-lg px-2.5 py-1 text-right font-mono font-bold text-gray-900 focus:border-blue-500 outline-none"
                           />
                         </div>
                       </div>
@@ -828,6 +916,7 @@ export default function RealisasiPendapatanReport({
                           type="number"
                           min="0"
                           step="1"
+                          disabled={isTargetLocked}
                           value={draftTargets[bg.id] ?? 0}
                           onChange={(e) =>
                             setDraftTargets((prev) => ({
@@ -835,7 +924,7 @@ export default function RealisasiPendapatanReport({
                               [bg.id]: Number(e.target.value) || 0
                             }))
                           }
-                          className="w-44 border border-gray-300 rounded-lg px-2.5 py-1 text-right font-mono font-bold text-gray-900 focus:border-emerald-500 outline-none"
+                          className="w-44 border border-gray-300 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed rounded-lg px-2.5 py-1 text-right font-mono font-bold text-gray-900 focus:border-emerald-500 outline-none"
                         />
                       </div>
                     </div>
@@ -850,14 +939,25 @@ export default function RealisasiPendapatanReport({
                 onClick={() => setShowTargetEditor(false)}
                 className="px-4 py-2 rounded-xl text-xs font-bold bg-white border border-gray-300 text-gray-700 hover:bg-gray-100"
               >
-                Batal
+                {isTargetLocked ? 'Tutup' : 'Batal'}
               </button>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm flex items-center gap-1.5"
-              >
-                <Save size={14} /> Simpan Target {year}
-              </button>
+              {!isTargetLocked && (
+                <>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm flex items-center gap-1.5"
+                  >
+                    <Save size={14} /> Simpan Target {year}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleToggleModalLock}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center gap-1.5"
+                  >
+                    <Lock size={14} /> Simpan &amp; Kunci
+                  </button>
+                </>
+              )}
             </div>
           </form>
         </div>

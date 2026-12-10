@@ -91,7 +91,7 @@ export const generateSmartRealisasiTargets = (globalTarget, mode = 'apbd2026') =
       totalWeight += w;
     });
   } else {
-    // Default: komposisi APBD 2026 resmi (Sheet 3 BLUD + Sheet 2 Retribusi = 102,32 M)
+    // Default: komposisi APBD 2026 resmi (Retribusi 96,48 M + BLUD 6,75 M = 103,23 M)
     REALISASI_ITEMS_DEF.forEach((it) => {
       const w =
         DEFAULT_SHEET3_BLUD_OVERRIDES_2026[it.id] !== undefined
@@ -136,7 +136,7 @@ export const generateSmartRealisasiTargets = (globalTarget, mode = 'apbd2026') =
 };
 
 /**
- * Mengembalikan salinan Target APBD 2026 resmi (konsisten dengan Sheet 3 = Rp 102.320.000.000).
+ * Mengembalikan salinan Target APBD 2026 resmi (konsisten di semua sheet = Rp 103.230.000.000).
  */
 export const getOfficialApbd2026Targets = () => {
   const res = {};

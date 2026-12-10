@@ -199,10 +199,10 @@ export const DEFAULT_TARGETS_2026 = {
   blud_pengembangan: 600000000
 };
 
-// Target APBD Sheet 3 khusus 2026 (bila belum dikustomisasi oleh Admin, mengikuti angka Sheet 3 Excel)
+// Target APBD Sheet 3 khusus 2026 — diselaraskan dengan Target Pendapatan 2026 resmi (Total Rp 103.230.000.000)
 export const DEFAULT_SHEET3_BLUD_OVERRIDES_2026 = {
-  blud_kerjasama: 5000000000,
-  blud_jasa_giro: 240000000,
+  blud_kerjasama: 6000000000,
+  blud_jasa_giro: 150000000,
   blud_pengembangan: 600000000
 };
 
