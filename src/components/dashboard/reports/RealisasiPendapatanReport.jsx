@@ -175,20 +175,6 @@ export default function RealisasiPendapatanReport({
           >
             Full {year}
           </button>
-
-          {Number(year) === 2026 && (
-            <button
-              type="button"
-              onClick={() => {
-                setDateFrom('2026-01-01');
-                setDateTo('2026-12-07');
-              }}
-              className="text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-white border border-gray-300 text-gray-700 hover:bg-blue-50 hover:text-blue-700 transition-colors"
-              title="Set periode 01 Januari s.d 07 Desember 2026 sesuai file contoh"
-            >
-              01 Jan – 07 Des
-            </button>
-          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

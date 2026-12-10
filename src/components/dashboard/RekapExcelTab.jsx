@@ -76,7 +76,7 @@ const REPORT_CATEGORIES = [
     reports: [
       { id: 'rekapitulasi', name: 'Master Rekapitulasi Harian', subtitle: 'Format INPUT 2026.xls (Harian 1-31 & Mingguan)', formatCode: 'INPUT 2026.xls' },
       { id: 'rekap_stsu', name: 'STSU Kas Daerah (Jagir)', subtitle: 'Format REKAP STSU PENDAPATAN 2026.xls', formatCode: 'REKAP STSU PENDAPATAN 2026.xls' },
-      { id: 'realisasi_pendapatan', name: 'Realisasi Pendapatan (3 Sheet)', subtitle: 'Format REALISASI 01 S.D 7 DESEMBER 2026.xlsx (TH, Rincian, APBD)', formatCode: 'REALISASI 2026.xls (3 Sheet)' }
+      { id: 'realisasi_pendapatan', name: 'Realisasi Pendapatan (3 Sheet)', subtitle: 'Format Realisasi Pendapatan Tahunan (TH, Rincian vs Rencana, Ringkasan APBD)', formatCode: 'REALISASI (3 Sheet)' }
     ]
   },
   {
