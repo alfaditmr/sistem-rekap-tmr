@@ -20,3 +20,4 @@ format laporan/
 .geminiignore
 *.exe
 build_tmp*/
+backup_lokal_webapp/

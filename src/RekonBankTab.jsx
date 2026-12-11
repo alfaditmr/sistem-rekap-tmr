@@ -532,6 +532,12 @@ export default function RekonBankTab({
     return bankRows.filter(r => selectedBankDates.some(d => isRowMatchingDate(r, d)));
   }, [viewMode, bankRows, selectedBankDates]);
   
+  const [listVisibleGroupLimit, setListVisibleGroupLimit] = useState(10);
+
+  useEffect(() => {
+    setListVisibleGroupLimit(10);
+  }, [selectedBankDates, viewMode]);
+
   const groupedBankRows = useMemo(() => {
     if (viewMode !== 'list') return [];
     const groups = {};
@@ -550,6 +556,11 @@ export default function RekonBankTab({
     });
     return Object.entries(groups).sort((a,b) => new Date(b[0]) - new Date(a[0]));
   }, [viewMode, filteredBankRows]);
+
+  const visibleGroupedBankRows = useMemo(
+    () => groupedBankRows.slice(0, listVisibleGroupLimit),
+    [groupedBankRows, listVisibleGroupLimit]
+  );
 
   // Modal State
   const [splitModal, setSplitModal] = useState({ isOpen: false, bankRow: null, allocations: [] });
@@ -712,7 +723,9 @@ export default function RekonBankTab({
           return;
         }
 
-        const finalRows = combined.length > 2000 ? combined.slice(combined.length - 2000) : combined;
+        // Pertahankan seluruh mutasi lintas bulan/tahun tanpa pemotongan batas 2.000 baris
+        // (Partisi bulanan Firestore & IndexedDB lokal menangani puluhan ribu mutasi dengan aman)
+        const finalRows = combined;
 
         if (onSaveBankRows) {
           onSaveBankRows(finalRows);
@@ -2363,7 +2376,7 @@ export default function RekonBankTab({
           )}
 
           <div className="space-y-6">
-            {groupedBankRows.map(([dateGroup, data]) => (
+            {visibleGroupedBankRows.map(([dateGroup, data]) => (
               <div key={dateGroup} className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                 <div className="bg-gray-50 px-6 py-4 border-b border-gray-200 flex justify-between items-center gap-3">
                   <div className="flex items-center gap-3 flex-wrap">
@@ -2395,6 +2408,29 @@ export default function RekonBankTab({
                 </div>
               </div>
             ))}
+            {groupedBankRows.length > listVisibleGroupLimit && (
+              <div className="bg-white rounded-xl border border-gray-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+                <span className="text-xs font-semibold text-gray-600">
+                  Menampilkan <strong>{visibleGroupedBankRows.length}</strong> dari <strong>{groupedBankRows.length}</strong> kelompok tanggal mutasi ({filteredBankRows.length} total baris) agar tampilan tetap cepat.
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setListVisibleGroupLimit((prev) => prev + 10)}
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition-colors"
+                  >
+                    Tampilkan 10 Tanggal Berikutnya
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setListVisibleGroupLimit(groupedBankRows.length)}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors"
+                  >
+                    Tampilkan Semua ({groupedBankRows.length})
+                  </button>
+                </div>
+              </div>
+            )}
             {groupedBankRows.length === 0 && (
               <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-12 text-center">
                 <Database size={48} className="mx-auto text-gray-300 mb-4" />

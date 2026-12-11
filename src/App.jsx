@@ -1,15 +1,15 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { Settings, Edit, Printer, Plus, Trash, FileText, Calculator, CheckCircle, AlertCircle, Calendar, ChevronLeft, ChevronRight, Tag, Cloud, CloudOff, RefreshCw, ArrowUp, ArrowDown, Download, LogOut, Lock, Sparkles, Save, Database, CloudDownload, Table, FileSpreadsheet, User, Eye, EyeOff, ShieldCheck } from 'lucide-react';
-import RekonBankTab from './RekonBankTab';
-import TargetManager from './TargetManager';
-import TransitModal from './components/transit/TransitModal';
-import PrintPreviewTab from './components/print/PrintPreviewTab';
-import RekapExcelTab from './components/dashboard/RekapExcelTab';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import ActionModals from './components/modals/ActionModals';
-import MasterSettingsTab from './components/settings/MasterSettingsTab';
-import KalenderTab from './components/calendar/KalenderTab';
 import InputHarianTab from './components/input/InputHarianTab';
+const RekonBankTab = lazy(() => import('./RekonBankTab'));
+const TargetManager = lazy(() => import('./TargetManager'));
+const TransitModal = lazy(() => import('./components/transit/TransitModal'));
+const PrintPreviewTab = lazy(() => import('./components/print/PrintPreviewTab'));
+const RekapExcelTab = lazy(() => import('./components/dashboard/RekapExcelTab'));
+const MasterSettingsTab = lazy(() => import('./components/settings/MasterSettingsTab'));
+const KalenderTab = lazy(() => import('./components/calendar/KalenderTab'));
 import { smartMappingAI, fetchBot3aData, fetchBotIwmData } from './services/transitBotService';
 import {
   auth,
@@ -47,8 +47,11 @@ import {
   recordLoginFailure,
   clearLoginFailures,
   purgeSensitiveLocalCache,
-  stripDangerousKeys
+  stripDangerousKeys,
+  computeBackupChecksum,
+  cloneReportDates
 } from './utils/securityHelper';
+import { idbGet, idbSet } from './utils/localDbCache';
 
 // ==========================================
 // 🔴 FUNGSI PEMANGGILAN API GEMINI (LLM) 
@@ -1104,6 +1107,8 @@ export default function App() {
   const pendingStorageValuesRef = useRef({});
   const lastWrittenStorageRef = useRef({});
 
+  const HEAVY_IDB_KEYS = new Set(['tmr_v19_allReports', 'tmr_v19_bankRows']);
+
   const safeSetLocalStorage = (key, value) => {
     if (pendingStorageTimersRef.current[key]) {
       clearTimeout(pendingStorageTimersRef.current[key]);
@@ -1111,15 +1116,56 @@ export default function App() {
       delete pendingStorageValuesRef.current[key];
     }
     if (lastWrittenStorageRef.current[key] === value) return;
+    lastWrittenStorageRef.current[key] = value;
+
+    // Untuk data besar lintas tahun (allReports & bankRows): simpan asinkron ke IndexedDB (kapasitas ratusan MB, anti-freeze)
+    if (HEAVY_IDB_KEYS.has(key)) {
+      idbSet(key, value).catch(() => {});
+    }
+
     if (typeof window !== 'undefined') {
       try {
-        window.localStorage.setItem(key, JSON.stringify(value));
-        lastWrittenStorageRef.current[key] = value;
+        const serialized = JSON.stringify(value);
+        // Hindari memaksakan payload > 3.5 MB ke localStorage (batas keras browser 5 MB); IndexedDB sudah menampungnya penuh
+        if (HEAVY_IDB_KEYS.has(key) && serialized.length > 3_500_000) {
+          return;
+        }
+        window.localStorage.setItem(key, serialized);
       } catch (e) {
-        console.warn(`Gagal menyimpan ${key} ke memori lokal. Aplikasi tetap berjalan.`);
+        if (!HEAVY_IDB_KEYS.has(key)) {
+          console.warn(`Gagal menyimpan ${key} ke memori lokal. Aplikasi tetap berjalan.`);
+        }
       }
     }
   };
+
+  // Hidrasi cadangan lokal dari IndexedDB bila localStorage kosong (mis. saat data sudah > 3.5 MB)
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        if (!stateRef.current.allReports || Object.keys(stateRef.current.allReports).length === 0) {
+          const idbReports = await idbGet('tmr_v19_allReports');
+          if (active && idbReports && typeof idbReports === 'object' && Object.keys(idbReports).length > 0) {
+            if (Object.keys(stateRef.current.allReports || {}).length === 0) {
+              setAllReports(idbReports);
+            }
+          }
+        }
+        if (!stateRef.current.bankRows || stateRef.current.bankRows.length === 0) {
+          const idbRows = await idbGet('tmr_v19_bankRows');
+          if (active && Array.isArray(idbRows) && idbRows.length > 0) {
+            if ((stateRef.current.bankRows || []).length === 0) {
+              setBankRows(ensureBankRowIds(idbRows));
+            }
+          }
+        }
+      } catch (e) {
+        // ignore fallback error
+      }
+    })();
+    return () => { active = false; };
+  }, []);
 
   const scheduleLocalStorageWrite = (key, value, delayMs = 350) => {
     if (lastWrittenStorageRef.current[key] === value) return;
@@ -1339,13 +1385,14 @@ export default function App() {
   };
 
   // Cadangan master cold-storage berjalan di latar belakang saat idle (60 detik)
-  // Menjaga agar jaringan HP/PC tetap 100% bebas hambatan (< 0.5s) saat interaksi
+  // Dilengkapi proteksi ukuran < 750 KB agar tidak pernah mentok batas keras 1 MB Firestore saat data multi-tahun.
+  // Sumber kebenaran utama tetap partisi bulanan (tmr_report_months/{YYYY-MM} & tmr_bank_months/{YYYY-MM}).
   const scheduleMasterColdBackup = (delayMs = 60000) => {
     if (masterBackupTimerRef.current) clearTimeout(masterBackupTimerRef.current);
     masterBackupTimerRef.current = setTimeout(() => {
       if (!user || !db || isSavingRef.current) return;
       const allBankRows = Array.isArray(stateRef.current.bankRows) ? stateRef.current.bankRows : [];
-      setDoc(getDocRef(), sanitizeForFirestore({
+      const payload = sanitizeForFirestore({
         signatures: stateRef.current.signatures,
         categories: stateRef.current.categories,
         targets: stateRef.current.targets,
@@ -1354,7 +1401,17 @@ export default function App() {
         bankRows: allBankRows,
         lastWriterId: CLIENT_ID,
         lastUpdated: new Date().toISOString()
-      })).catch(e => console.warn("Cold storage idle backup warning:", e.message));
+      });
+      try {
+        const approxBytes = new Blob([JSON.stringify(payload)]).size;
+        if (approxBytes > 750 * 1024) {
+          // Data sudah besar (>750 KB): aman karena seluruh data sudah tersimpan di partisi bulanan Firestore
+          return;
+        }
+      } catch (e) {
+        // fallback lanjut
+      }
+      setDoc(getDocRef(), payload).catch(e => console.warn("Cold storage idle backup warning:", e.message));
     }, delayMs);
   };
 
@@ -1716,33 +1773,64 @@ export default function App() {
         minute: '2-digit'
       }) + ' WIB';
 
+      let apiDataCache = null;
+      try {
+        const rawApiCache = typeof window !== 'undefined' ? window.localStorage.getItem('tmr_apiData') : null;
+        if (rawApiCache) {
+          const parsedApi = JSON.parse(rawApiCache);
+          if (Array.isArray(parsedApi) && parsedApi.length > 0) {
+            apiDataCache = parsedApi;
+          }
+        }
+      } catch (e) {
+        apiDataCache = null;
+      }
+
+      const plhCount = Array.isArray(sigs?.plhSchedules) ? sigs.plhSchedules.length : 0;
+      const realisasiTargetYears = Object.keys(tgts?._realisasiByYear || {});
+      const lockedTargetYears = Object.keys(tgts?._realisasiLockByYear || {}).filter(
+        (yr) => tgts?._realisasiLockByYear?.[yr]?.locked
+      );
+
+      const coreDataPayload = {
+        allReports: allRep,
+        bankRows: allBank,
+        signatures: sigs,
+        categories: cats,
+        targets: tgts,
+        closedMonths: closed,
+        apiIpAddress: apiIpAddress || 'localhost',
+        rekonOfficerName: rekonOfficerName || '',
+        ...(apiDataCache ? { apiDataCache } : {})
+      };
+
+      const integrityChecksum = computeBackupChecksum(coreDataPayload);
+
       const backupData = {
         app: "Sistem Rekap STSU - TMR Ragunan",
-        version: "tmr_v19",
+        version: "tmr_v20_complete",
+        compatibleWith: ["tmr_v19", "tmr_v20_complete"],
         exportedAt: exportIso,
         exportedAtLocal: exportLocalStr,
+        integrityChecksum,
         metadata: {
           totalReports: reportDates.length,
           totalBankRows: allBank.length,
           totalCategories: cats.length,
           hasSignatures: Boolean(sigs && sigs.leftName && sigs.rightName),
+          plhSchedulesCount: plhCount,
+          realisasiTargetYears,
+          lockedTargetYears,
           closedMonthsCount: Object.keys(closed).length,
           closedMonthsList: Object.keys(closed),
           totalRevenue: totalRevenue,
           totalBankCredit: totalBankCredit,
           dateRange: { earliest: earliestDate, latest: latestDate },
           months: allMonths,
-          apiIpAddress: apiIpAddress || 'localhost'
+          apiIpAddress: apiIpAddress || 'localhost',
+          apiDataCacheCount: Array.isArray(apiDataCache) ? apiDataCache.length : 0
         },
-        data: {
-          allReports: allRep,
-          bankRows: allBank,
-          signatures: sigs,
-          categories: cats,
-          targets: tgts,
-          closedMonths: closed,
-          apiIpAddress: apiIpAddress || 'localhost'
-        }
+        data: coreDataPayload
       };
 
       const jsonStr = JSON.stringify(backupData, null, 2);
@@ -1802,6 +1890,18 @@ export default function App() {
           throw new Error("Struktur bankRows pada file cadangan tidak valid.");
         }
 
+        // Verifikasi checksum integritas bila tersedia pada file backup v20+
+        let checksumStatusText = 'File cadangan standar (v19)';
+        if (parsed?.integrityChecksum && parsed?.data) {
+          const actualSum = computeBackupChecksum(parsed.data);
+          if (actualSum !== parsed.integrityChecksum) {
+            throw new Error(
+              'Verifikasi integritas (checksum) GAGAL! File cadangan kemungkinan rusak, terpotong, atau telah dimodifikasi secara tidak sah. Pemulihan dibatalkan demi keamanan data.'
+            );
+          }
+          checksumStatusText = `Valid & Utuh (${actualSum})`;
+        }
+
         const rawReports = payload.allReports || {};
         const rawBankRows = ensureBankRowIds(payload.bankRows || []);
 
@@ -1813,6 +1913,11 @@ export default function App() {
         const repCount = Object.keys(safeReports).length;
         const rowCount = safeBankRows.length;
         const catCount = (payload.categories || []).length;
+        const plhCount = Array.isArray(payload.signatures?.plhSchedules) ? payload.signatures.plhSchedules.length : 0;
+        const targetYears = Object.keys(payload.targets?._realisasiByYear || {});
+        const lockedTargetYears = Object.keys(payload.targets?._realisasiLockByYear || {}).filter(
+          (yr) => payload.targets?._realisasiLockByYear?.[yr]?.locked
+        );
         const exportDate = parsed.exportedAtLocal || (parsed.exportedAt ? new Date(parsed.exportedAt).toLocaleString('id-ID') : 'Tidak diketahui');
         const metaRevenue = parsed.metadata?.totalRevenue;
 
@@ -1823,10 +1928,12 @@ export default function App() {
 
         const confirmMsg = `Pulihkan database dari file cadangan ini?\n\n` +
           `• File: ${file.name} (${(file.size / 1024).toFixed(1)} KB)\n` +
+          `• Integritas File: ${checksumStatusText}\n` +
           `• Tanggal Cadangan: ${exportDate}\n` +
           `• Laporan STSU: ${repCount} hari${revenueSummary}\n` +
           `• Mutasi Bank: ${rowCount} baris transaksi\n` +
-          `• Master Kategori: ${catCount} pos\n` +
+          `• Master Kategori: ${catCount} pos | Jadwal Plh.: ${plhCount} jadwal\n` +
+          `• Target APBD/APBD-P: ${targetYears.length > 0 ? targetYears.join(', ') : 'Default'}${lockedTargetYears.length > 0 ? ` (Terkunci: ${lockedTargetYears.join(', ')})` : ''}\n` +
           `• Status Tutup Buku: ${Object.keys(payload.closedMonths || {}).length} bulan terkunci\n\n` +
           `PERINGATAN: Seluruh data di Cloud saat ini akan diselaraskan dan diperbarui secara menyeluruh dengan isi file cadangan ini.`;
 
@@ -1836,6 +1943,16 @@ export default function App() {
           if (payload.apiIpAddress) {
             setApiIpAddress(payload.apiIpAddress);
             safeSetLocalStorage('tmr_v19_api_ip', payload.apiIpAddress);
+          }
+          if (payload.rekonOfficerName) {
+            setRekonOfficerName(payload.rekonOfficerName);
+          }
+          if (Array.isArray(payload.apiDataCache) && payload.apiDataCache.length > 0) {
+            try {
+              window.localStorage.setItem('tmr_apiData', JSON.stringify(payload.apiDataCache));
+            } catch (errCache) {
+              // ignore storage quota error
+            }
           }
 
           // Reset delta hash agar semua partisi dipaksa tulis ulang ke Firestore
@@ -2936,7 +3053,7 @@ export default function App() {
 
     try {
       const baseReports = stateRef.current.allReports;
-      const newReports = JSON.parse(JSON.stringify(baseReports));
+      const newReports = cloneReportDates(baseReports, [reportDate]);
       const baseBankRows = ensureBankRowIds(stateRef.current.bankRows);
 
       const targetRowId = allocToRemove.bankRowId;
@@ -3316,7 +3433,7 @@ export default function App() {
       return;
     }
     const baseReports = stateRef.current.allReports;
-    const newReports = JSON.parse(JSON.stringify(baseReports));
+    const newReports = cloneReportDates(baseReports, [targetDate]);
     const dayData = newReports[targetDate] || {};
     const typeData = dayData[activeTypeKey] || { sequence: '', signatureDate: targetDate, activeItems: [], formData: {} };
 
@@ -3872,6 +3989,13 @@ export default function App() {
         </div>
       )}
 
+      <Suspense
+        fallback={
+          <div className="min-h-[45vh] flex items-center justify-center p-8 text-sm font-bold text-gray-500 gap-2">
+            <RefreshCw size={18} className="animate-spin text-green-600" /> Memuat modul...
+          </div>
+        }
+      >
       <TransitModal
         transitModal={transitModal}
         closeTransitModal={closeTransitModal}
@@ -4135,7 +4259,14 @@ export default function App() {
 
                       try {
                         const baseReports = stateRef.current.allReports;
-                        const newReports = JSON.parse(JSON.stringify(baseReports));
+                        const affectedAllocDates = Array.from(
+                          new Set(
+                            allocations
+                              .map((a) => a.date || (bankRow.date ? bankRow.date : reportDate))
+                              .filter(Boolean)
+                          )
+                        );
+                        const newReports = cloneReportDates(baseReports, affectedAllocDates);
                         const createdAllocationsSummary = [];
 
                         const baseBankRows = ensureBankRowIds(stateRef.current.bankRows);
@@ -5232,6 +5363,7 @@ export default function App() {
 
         </div>
       )}
+      </Suspense>
 
     </div>
   );

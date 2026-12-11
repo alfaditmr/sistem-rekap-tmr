@@ -7,6 +7,8 @@
  *  4. Sanitasi JSON Restore dari Prototype Pollution (__proto__, constructor, prototype)
  */
 
+import { idbClearAll } from './localDbCache';
+
 const LOGIN_GUARD_KEY = 'tmr_sec_login_guard_v1';
 
 const SENSITIVE_LOCAL_STORAGE_KEYS = [
@@ -120,6 +122,10 @@ export const clearLoginFailures = (storageOverride = null) => {
  * agar tidak bisa diintip melalui DevTools di komputer bersama.
  */
 export const purgeSensitiveLocalCache = (storageOverride = null) => {
+  // Bersihkan IndexedDB asinkron secara otomatis (hanya bila memakai browser storage)
+  if (!storageOverride) {
+    idbClearAll().catch(() => {});
+  }
   const store = storageOverride || safeStorage();
   if (!store) return 0;
 
@@ -234,4 +240,43 @@ export const stripDangerousKeys = (value) => {
     clean[k] = stripDangerousKeys(value[k]);
   });
   return clean;
+};
+
+/**
+ * Menghitung checksum integritas deterministik (FNV-1a 32-bit hex) untuk file cadangan JSON
+ * agar file cadangan yang rusak/terpotong langsung terdeteksi sebelum Restore.
+ */
+export const computeBackupChecksum = (dataObj) => {
+  try {
+    const str = JSON.stringify(dataObj ?? {});
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b1;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str.charCodeAt(i);
+      h1 ^= ch;
+      h1 = Math.imul(h1, 0x01000193) >>> 0;
+      h2 ^= (ch + i) & 0xff;
+      h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+    }
+    return `fnv1a_${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+  } catch (e) {
+    return '';
+  }
+};
+
+/**
+ * Shallow-clone objek allReports dan deep-clone HANYA 1 tanggal (atau beberapa tanggal) yang diubah.
+ * Menggantikan JSON.parse(JSON.stringify(allReports)) agar tetap O(1) walau data sudah bertahun-tahun.
+ */
+export const cloneReportDates = (allReports = {}, datesToClone = []) => {
+  const next = { ...(allReports || {}) };
+  const uniqueDates = Array.isArray(datesToClone) ? datesToClone : [datesToClone];
+  uniqueDates.forEach((d) => {
+    if (!d) return;
+    const dayObj = next[d];
+    if (dayObj && typeof dayObj === 'object') {
+      next[d] = JSON.parse(JSON.stringify(dayObj));
+    }
+  });
+  return next;
 };
