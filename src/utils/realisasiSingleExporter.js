@@ -606,15 +606,17 @@ export const exportRealisasiSingleSheetXlsx = (
 // ============================================================================
 
 const buildSignatureBlockHtml = (sig, { showDinas = true } = {}) => `
-  <div style="display:flex;justify-content:flex-end;margin-top:18px;page-break-inside:avoid;">
-    <div style="text-align:center;min-width:240px;font-size:10px;line-height:1.4;color:#0f172a;">
+  <div style="display:flex;justify-content:flex-end;margin-top:20px;padding-right:12px;padding-bottom:10px;page-break-inside:avoid;">
+    <div style="text-align:center;min-width:250px;font-size:10px;line-height:1.5;color:#0f172a;">
       <div>${escHtml(sig.location)}, ${escHtml(sig.dateText)}</div>
       <div style="font-weight:700;">${escHtml(sig.role)}</div>
       <div>Unit Pengelola Taman Margasatwa Ragunan</div>
       ${showDinas ? '<div>Dinas Pertamanan dan Hutan Kota Provinsi DKI Jakarta,</div>' : ''}
-      <div style="height:48px;"></div>
-      <div style="font-weight:700;text-decoration:underline;">${escHtml(sig.name)}</div>
-      <div>NIP ${escHtml(sig.nip)}</div>
+      <div style="height:52px;"></div>
+      <div>
+        <span style="font-weight:700;display:inline-block;border-bottom:1px solid #0f172a;padding-bottom:2px;margin-bottom:4px;">${escHtml(sig.name)}</span>
+      </div>
+      <div style="font-size:9.5px;">NIP ${escHtml(sig.nip)}</div>
     </div>
   </div>
 `;
@@ -664,37 +666,48 @@ export const buildRealisasiSingleSheetPdfHtml = (
       .join('');
 
     return `
-      <div style="${baseCss}width:1050px;padding:12px 10px;">
-        <div style="text-align:center;margin-bottom:10px;line-height:1.35;">
-          <div style="font-size:12px;font-weight:800;text-transform:uppercase;">DATA JUMLAH PENGUNJUNG DAN REALISASI PENDAPATAN DARI ${escHtml(meta.periodRangeText)}</div>
-          <div style="font-size:10px;font-weight:700;text-transform:uppercase;">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN</div>
+      <div style="${baseCss}width:1020px;padding:12px 14px 16px 14px;">
+        <div style="text-align:center;margin-bottom:12px;line-height:1.45;">
+          <div style="font-size:12.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.2px;">DATA JUMLAH PENGUNJUNG DAN REALISASI PENDAPATAN DARI ${escHtml(meta.periodRangeText)}</div>
+          <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN</div>
           <div style="font-size:10px;font-weight:600;text-transform:uppercase;color:#334155;">DINAS PERTAMANAN DAN HUTAN KOTA PROV DKI JAKARTA</div>
         </div>
-        <table style="width:100%;border-collapse:collapse;font-size:7.6px;">
+        <table style="width:100%;border-collapse:collapse;font-size:7.8px;line-height:1.3;">
           <thead>
             <tr style="background:#dce6f1;font-weight:700;">
-              <th rowspan="2" style="border:1px solid #64748b;padding:4px 3px;">NO.</th>
-              <th rowspan="2" style="border:1px solid #64748b;padding:4px 4px;text-align:left;">BULAN</th>
-              <th rowspan="2" style="border:1px solid #64748b;padding:4px 3px;">DEWASA</th>
-              <th rowspan="2" style="border:1px solid #64748b;padding:4px 3px;">ANAK</th>
-              <th colspan="2" style="border:1px solid #64748b;padding:3px;">ROMBONGAN</th>
-              <th rowspan="2" style="border:1px solid #64748b;padding:4px 3px;background:#bfdbfe;">JML PENGUNJUNG</th>
-              <th colspan="5" style="border:1px solid #64748b;padding:3px;">KENDARAAN</th>
-              <th rowspan="2" style="border:1px solid #64748b;padding:4px 3px;background:#bfdbfe;">JML KENDARAAN</th>
-              <th rowspan="2" style="border:1px solid #64748b;padding:4px 3px;background:#fef3c7;">PENDAPATAN RETRIBUSI (Rp.)</th>
-              <th rowspan="2" style="border:1px solid #64748b;padding:4px 3px;background:#fef3c7;">KERJASAMA PIHAK KE 3</th>
-              <th rowspan="2" style="border:1px solid #64748b;padding:4px 3px;background:#fef3c7;">JASA GIRO</th>
-              <th rowspan="2" style="border:1px solid #64748b;padding:4px 3px;background:#fef3c7;">PENGEMBANGAN USAHA</th>
-              <th rowspan="2" style="border:1px solid #64748b;padding:4px 4px;background:#d1fae5;">TOTAL PENDAPATAN (Rp.)</th>
+              <th style="border:1px solid #64748b;border-bottom:none;padding:5px 2px 1px 2px;text-align:center;vertical-align:bottom;">NO.</th>
+              <th style="border:1px solid #64748b;border-bottom:none;padding:5px 4px 1px 4px;text-align:left;vertical-align:bottom;">BULAN</th>
+              <th style="border:1px solid #64748b;border-bottom:none;padding:5px 3px 1px 3px;text-align:center;vertical-align:bottom;">DEWASA</th>
+              <th style="border:1px solid #64748b;border-bottom:none;padding:5px 3px 1px 3px;text-align:center;vertical-align:bottom;">ANAK</th>
+              <th colspan="2" style="border:1px solid #64748b;padding:4px 3px;text-align:center;">ROMBONGAN</th>
+              <th style="border:1px solid #64748b;border-bottom:none;padding:5px 3px 1px 3px;text-align:center;background:#bfdbfe;vertical-align:bottom;">JML</th>
+              <th colspan="5" style="border:1px solid #64748b;padding:4px 3px;text-align:center;">KENDARAAN</th>
+              <th style="border:1px solid #64748b;border-bottom:none;padding:5px 3px 1px 3px;text-align:center;background:#bfdbfe;vertical-align:bottom;">JML</th>
+              <th style="border:1px solid #64748b;border-bottom:none;padding:5px 3px 1px 3px;text-align:center;background:#fef3c7;vertical-align:bottom;">PENDAPATAN</th>
+              <th style="border:1px solid #64748b;border-bottom:none;padding:5px 3px 1px 3px;text-align:center;background:#fef3c7;vertical-align:bottom;">KERJASAMA</th>
+              <th style="border:1px solid #64748b;border-bottom:none;padding:5px 3px 1px 3px;text-align:center;background:#fef3c7;vertical-align:bottom;">JASA</th>
+              <th style="border:1px solid #64748b;border-bottom:none;padding:5px 3px 1px 3px;text-align:center;background:#fef3c7;vertical-align:bottom;">PENGEMBANGAN</th>
+              <th style="border:1px solid #64748b;border-bottom:none;padding:5px 3px 1px 3px;text-align:center;background:#d1fae5;vertical-align:bottom;">TOTAL</th>
             </tr>
-            <tr style="background:#eff6ff;font-weight:700;">
-              <th style="border:1px solid #64748b;padding:3px;">DEWASA</th>
-              <th style="border:1px solid #64748b;padding:3px;">ANAK</th>
-              <th style="border:1px solid #64748b;padding:3px;">GOL I</th>
-              <th style="border:1px solid #64748b;padding:3px;">GOL II</th>
-              <th style="border:1px solid #64748b;padding:3px;">GOL III</th>
-              <th style="border:1px solid #64748b;padding:3px;">MOTOR</th>
-              <th style="border:1px solid #64748b;padding:3px;">SEPEDA</th>
+            <tr style="background:#dce6f1;font-weight:700;">
+              <th style="border:1px solid #64748b;border-top:none;padding:1px 2px 5px 2px;">&nbsp;</th>
+              <th style="border:1px solid #64748b;border-top:none;padding:1px 4px 5px 4px;">&nbsp;</th>
+              <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 5px 3px;">&nbsp;</th>
+              <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 5px 3px;">&nbsp;</th>
+              <th style="border:1px solid #64748b;padding:4px 2px;background:#eff6ff;text-align:center;">DEWASA</th>
+              <th style="border:1px solid #64748b;padding:4px 2px;background:#eff6ff;text-align:center;">ANAK</th>
+              <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 5px 3px;background:#bfdbfe;text-align:center;vertical-align:top;">PENGUNJUNG</th>
+              <th style="border:1px solid #64748b;padding:4px 2px;background:#eff6ff;text-align:center;">GOL I</th>
+              <th style="border:1px solid #64748b;padding:4px 2px;background:#eff6ff;text-align:center;">GOL II</th>
+              <th style="border:1px solid #64748b;padding:4px 2px;background:#eff6ff;text-align:center;">GOL III</th>
+              <th style="border:1px solid #64748b;padding:4px 2px;background:#eff6ff;text-align:center;">MOTOR</th>
+              <th style="border:1px solid #64748b;padding:4px 2px;background:#eff6ff;text-align:center;">SEPEDA</th>
+              <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 5px 3px;background:#bfdbfe;text-align:center;vertical-align:top;">KENDARAAN</th>
+              <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 5px 3px;background:#fef3c7;text-align:center;vertical-align:top;">RETRIBUSI (Rp.)</th>
+              <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 5px 3px;background:#fef3c7;text-align:center;vertical-align:top;">PIHAK KE 3</th>
+              <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 5px 3px;background:#fef3c7;text-align:center;vertical-align:top;">GIRO</th>
+              <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 5px 3px;background:#fef3c7;text-align:center;vertical-align:top;">USAHA</th>
+              <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 5px 3px;background:#d1fae5;text-align:center;vertical-align:top;">PENDAPATAN (Rp.)</th>
             </tr>
           </thead>
           <tbody>
@@ -727,8 +740,8 @@ export const buildRealisasiSingleSheetPdfHtml = (
 
   if (sheetKey === 'sheet2') {
     const colCount = includeMonthlyCols ? 22 : 10;
-    const containerWidth = includeMonthlyCols ? '1480px' : '1050px';
-    const tableFont = includeMonthlyCols ? '7.5px' : '9px';
+    const containerWidth = includeMonthlyCols ? '1440px' : '1020px';
+    const tableFont = includeMonthlyCols ? '7.2px' : '8.5px';
 
     const renderRow = (row, { kode, no, name, hasVol = true, isGroup = false }) => {
       const bg = isGroup ? 'background:#e8f0fe;font-weight:700;' : '';
@@ -820,36 +833,46 @@ export const buildRealisasiSingleSheetPdfHtml = (
 
     const monthHeaders1 = includeMonthlyCols
       ? REALISASI_MONTH_SHORT.map(
-          (m) => `<th rowspan="2" style="border:1px solid #64748b;padding:3px;background:#dce6f1;">${m.toUpperCase()}</th>`
+          (m) => `<th style="border:1px solid #64748b;border-bottom:none;padding:4px 3px 1px 3px;background:#dce6f1;text-align:center;">${m.toUpperCase()}</th>`
+        ).join('')
+      : '';
+    const monthHeaders2 = includeMonthlyCols
+      ? REALISASI_MONTH_SHORT.map(
+          () => `<th style="border:1px solid #64748b;border-top:none;padding:1px 3px 4px 3px;background:#dce6f1;text-align:center;font-weight:600;">(Rp.)</th>`
         ).join('')
       : '';
 
     return `
-      <div style="${baseCss}width:${containerWidth};padding:10px 8px;">
-        <div style="text-align:center;margin-bottom:8px;line-height:1.35;">
-          <div style="font-size:12px;font-weight:800;text-transform:uppercase;">DATA REALISASI PENDAPATAN DARI ${escHtml(meta.periodRangeSheet2)}</div>
-          <div style="font-size:10px;font-weight:700;text-transform:uppercase;">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN PROVINSI DKI JAKARTA</div>
+      <div style="${baseCss}width:${containerWidth};padding:10px 14px 16px 14px;">
+        <div style="text-align:center;margin-bottom:10px;line-height:1.45;">
+          <div style="font-size:12.5px;font-weight:800;text-transform:uppercase;">DATA REALISASI PENDAPATAN DARI ${escHtml(meta.periodRangeSheet2)}</div>
+          <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN PROVINSI DKI JAKARTA</div>
           <div style="font-size:10px;font-weight:600;text-transform:uppercase;color:#334155;">DINAS PERTAMANAN DAN HUTAN KOTA PROVINSI DKI JAKARTA</div>
         </div>
-        <table style="width:100%;border-collapse:collapse;font-size:${tableFont};">
+        <table style="width:100%;border-collapse:collapse;font-size:${tableFont};line-height:1.3;">
           <thead>
             <tr style="background:#dce6f1;font-weight:700;">
-              <th rowspan="2" style="border:1px solid #64748b;padding:4px 3px;width:96px;">KODE REKENING</th>
-              <th rowspan="2" style="border:1px solid #64748b;padding:4px 2px;width:24px;">NO</th>
-              <th rowspan="2" style="border:1px solid #64748b;padding:4px 4px;text-align:left;">URAIAN</th>
-              <th colspan="2" style="border:1px solid #64748b;padding:3px;">RENCANA</th>
-              <th colspan="2" style="border:1px solid #64748b;padding:3px;background:#fef3c7;">REALISASI</th>
-              <th colspan="2" style="border:1px solid #64748b;padding:3px;">KURANG / LEBIH</th>
-              <th rowspan="2" style="border:1px solid #64748b;padding:4px 3px;background:#fef3c7;width:46px;">%</th>
+              <th style="border:1px solid #64748b;border-bottom:none;padding:4px 3px 1px 3px;width:96px;text-align:center;vertical-align:bottom;">KODE</th>
+              <th style="border:1px solid #64748b;border-bottom:none;padding:4px 2px 1px 2px;width:24px;text-align:center;vertical-align:bottom;">NO</th>
+              <th style="border:1px solid #64748b;border-bottom:none;padding:4px 5px 1px 5px;text-align:left;vertical-align:bottom;">URAIAN</th>
+              <th colspan="2" style="border:1px solid #64748b;padding:4px 3px;text-align:center;">RENCANA</th>
+              <th colspan="2" style="border:1px solid #64748b;padding:4px 3px;background:#fef3c7;text-align:center;">REALISASI</th>
+              <th colspan="2" style="border:1px solid #64748b;padding:4px 3px;text-align:center;">KURANG / LEBIH</th>
+              <th style="border:1px solid #64748b;border-bottom:none;padding:4px 3px 1px 3px;background:#fef3c7;width:46px;text-align:center;vertical-align:bottom;">%</th>
               ${monthHeaders1}
             </tr>
-            <tr style="background:#eff6ff;font-weight:700;">
-              <th style="border:1px solid #64748b;padding:3px;">( Rp. )</th>
-              <th style="border:1px solid #64748b;padding:3px;">Volume</th>
-              <th style="border:1px solid #64748b;padding:3px;background:#fef9c3;">( Rp. )</th>
-              <th style="border:1px solid #64748b;padding:3px;background:#fef9c3;">Volume</th>
-              <th style="border:1px solid #64748b;padding:3px;">( Rp. )</th>
-              <th style="border:1px solid #64748b;padding:3px;">Volume</th>
+            <tr style="background:#dce6f1;font-weight:700;">
+              <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 4px 3px;text-align:center;vertical-align:top;">REKENING</th>
+              <th style="border:1px solid #64748b;border-top:none;padding:1px 2px 4px 2px;">&nbsp;</th>
+              <th style="border:1px solid #64748b;border-top:none;padding:1px 5px 4px 5px;">&nbsp;</th>
+              <th style="border:1px solid #64748b;padding:3px;background:#eff6ff;text-align:center;">( Rp. )</th>
+              <th style="border:1px solid #64748b;padding:3px;background:#eff6ff;text-align:center;">Volume</th>
+              <th style="border:1px solid #64748b;padding:3px;background:#fef9c3;text-align:center;">( Rp. )</th>
+              <th style="border:1px solid #64748b;padding:3px;background:#fef9c3;text-align:center;">Volume</th>
+              <th style="border:1px solid #64748b;padding:3px;background:#eff6ff;text-align:center;">( Rp. )</th>
+              <th style="border:1px solid #64748b;padding:3px;background:#eff6ff;text-align:center;">Volume</th>
+              <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 4px 3px;background:#fef3c7;">&nbsp;</th>
+              ${monthHeaders2}
             </tr>
           </thead>
           <tbody>
@@ -906,20 +929,20 @@ export const buildRealisasiSingleSheetPdfHtml = (
     .join('');
 
   return `
-    <div style="${baseCss}width:720px;padding:12px 10px;">
-      <div style="text-align:center;margin-bottom:12px;line-height:1.4;">
+    <div style="${baseCss}width:690px;padding:12px 14px 18px 14px;">
+      <div style="text-align:center;margin-bottom:14px;line-height:1.45;">
         <div style="font-size:13px;font-weight:800;text-transform:uppercase;">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN</div>
         <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#1e293b;">REALISASI PENDAPATAN ${escHtml(meta.periodRangeText)}</div>
       </div>
-      <table style="width:100%;border-collapse:collapse;font-size:9.5px;">
+      <table style="width:100%;border-collapse:collapse;font-size:9.5px;line-height:1.35;">
         <thead>
           <tr style="background:#dce6f1;font-weight:700;">
-            <th style="border:1px solid #64748b;padding:7px 4px;width:30px;">NO</th>
-            <th style="border:1px solid #64748b;padding:7px 6px;width:118px;text-align:left;">KODE REKENING</th>
+            <th style="border:1px solid #64748b;padding:7px 4px;width:28px;text-align:center;">NO</th>
+            <th style="border:1px solid #64748b;padding:7px 6px;width:116px;text-align:left;">KODE REKENING</th>
             <th style="border:1px solid #64748b;padding:7px 6px;text-align:left;">URAIAN</th>
-            <th style="border:1px solid #64748b;padding:7px 6px;width:105px;text-align:right;">APBD ${meta.year}</th>
-            <th style="border:1px solid #64748b;padding:7px 6px;width:105px;text-align:right;background:#fef3c7;">REALISASI</th>
-            <th style="border:1px solid #64748b;padding:7px 6px;width:54px;text-align:right;background:#fef3c7;">%</th>
+            <th style="border:1px solid #64748b;padding:7px 6px;width:100px;text-align:right;">APBD ${meta.year}</th>
+            <th style="border:1px solid #64748b;padding:7px 6px;width:100px;text-align:right;background:#fef3c7;">REALISASI</th>
+            <th style="border:1px solid #64748b;padding:7px 6px;width:52px;text-align:right;background:#fef3c7;">%</th>
           </tr>
         </thead>
         <tbody>
@@ -968,7 +991,7 @@ export const exportRealisasiSingleSheetPdf = async (
   const filename = `${getSingleSheetFileBaseName(sheetKey, reportData)}.pdf`;
   const isPortrait = sheetKey === 'sheet3';
   const paperFormat = sheetKey === 'sheet2' && includeMonthlyCols ? 'a3' : 'a4';
-  const captureWidthPx = isPortrait ? 720 : sheetKey === 'sheet2' && includeMonthlyCols ? 1480 : 1050;
+  const captureWidthPx = isPortrait ? 690 : sheetKey === 'sheet2' && includeMonthlyCols ? 1440 : 1020;
 
   // Gunakan html2pdf.js pada stage in-flow di (0, 0) langsung di bawah document.body
   // (tanpa position:fixed / overflow:auto / left:-10000px) agar html2canvas selalu
