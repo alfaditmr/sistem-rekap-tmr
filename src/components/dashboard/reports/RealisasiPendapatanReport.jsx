@@ -11,12 +11,14 @@ import {
   Car,
   Target,
   FileSpreadsheet,
+  FileText,
   Copy,
   CheckCircle2,
   Eye,
   EyeOff,
   Lock,
-  Unlock
+  Unlock,
+  Loader2
 } from 'lucide-react';
 import { formatRp, formatTanggalTtd, getLocalYMD, safeString } from '../../../utils/formatters';
 import {
@@ -27,6 +29,10 @@ import {
   DEFAULT_TARGETS_2026
 } from '../../../data/realisasiBaseline2026';
 import { getEffectiveRealisasiTargets } from '../../../utils/realisasiReportHelper';
+import {
+  exportRealisasiSingleSheetXlsx,
+  exportRealisasiSingleSheetPdf
+} from '../../../utils/realisasiSingleExporter';
 
 const fmtPct = (v) => `${(Number(v) || 0).toFixed(2)}%`;
 const fmtNum = (v) => (Number(v) || 0).toLocaleString('id-ID');
@@ -63,6 +69,7 @@ export default function RealisasiPendapatanReport({
   const [showTargetEditor, setShowTargetEditor] = useState(false);
   const [draftTargets, setDraftTargets] = useState({});
   const [revisionTypeDraft, setRevisionTypeDraft] = useState('APBD');
+  const [exportingPdfKey, setExportingPdfKey] = useState(null);
 
   const currentYearLock = useMemo(() => {
     const raw = targetLocks?.[String(year)];
@@ -165,6 +172,34 @@ export default function RealisasiPendapatanReport({
   const sigNip = safeString(signatures?.leftNip || '197304212007012021');
   const sigLoc = safeString(signatures?.location || 'Jakarta');
   const sigDateText = formatTanggalTtd(getLocalYMD());
+
+  const handleDownloadSheetXlsx = (sheetKey) => {
+    exportRealisasiSingleSheetXlsx(sheetKey, reportData, signatures, {
+      includeMonthlyCols: sheetKey === 'sheet2' ? true : false
+    });
+  };
+
+  const handleDownloadSheetPdf = async (sheetKey) => {
+    if (exportingPdfKey) return;
+    setExportingPdfKey(sheetKey);
+    try {
+      await exportRealisasiSingleSheetPdf(sheetKey, reportData, signatures, {
+        includeMonthlyCols: sheetKey === 'sheet2' ? showMonthlyCols : false
+      });
+    } catch (err) {
+      console.error('Gagal mengekspor PDF:', err);
+      alert('Gagal membuat PDF. Silakan coba lagi.');
+    } finally {
+      setExportingPdfKey(null);
+    }
+  };
+
+  const sheetConfigs = [
+    { key: 'sheet1', title: `Sheet 1: ${meta.sheet1Name} (Pengunjung & Bulanan)`, shortTitle: `Sheet 1 (${meta.sheet1Name})` },
+    { key: 'sheet2', title: `Sheet 2: ${meta.sheet2Name} (Rincian vs Rencana)`, shortTitle: `Sheet 2 (${meta.sheet2Name})` },
+    { key: 'sheet3', title: `Sheet 3: ${meta.sheet3Name} (Ringkasan APBD)`, shortTitle: `Sheet 3 (${meta.sheet3Name})` }
+  ];
+  const activeSheetConfig = sheetConfigs.find((s) => s.key === activeSheet) || sheetConfigs[0];
 
   return (
     <div className="p-4 sm:p-5 space-y-4">
@@ -324,58 +359,113 @@ export default function RealisasiPendapatanReport({
         </div>
       </div>
 
-      {/* 3. NAVIGASI 3 SHEET */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-2.5">
+      {/* 3. NAVIGASI 3 SHEET + DOWNLOAD PDF / XLSX PER LAPORAN */}
+      <div className="space-y-2.5 border-b border-gray-200 pb-3">
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveSheet('sheet1')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-              activeSheet === 'sheet1'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'bg-gray-100 text-gray-700 hover:bg-blue-50 hover:text-blue-700'
-            }`}
-          >
-            <FileSpreadsheet size={14} /> Sheet 1: {meta.sheet1Name} (Pengunjung &amp; Bulanan)
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSheet('sheet2')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-              activeSheet === 'sheet2'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'bg-gray-100 text-gray-700 hover:bg-blue-50 hover:text-blue-700'
-            }`}
-          >
-            <FileSpreadsheet size={14} /> Sheet 2: {meta.sheet2Name} (Rincian vs Rencana)
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSheet('sheet3')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-              activeSheet === 'sheet3'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'bg-gray-100 text-gray-700 hover:bg-blue-50 hover:text-blue-700'
-            }`}
-          >
-            <FileSpreadsheet size={14} /> Sheet 3: {meta.sheet3Name} (Ringkasan APBD)
-          </button>
+          {sheetConfigs.map((sc) => {
+            const isActive = activeSheet === sc.key;
+            const isPdfBusy = exportingPdfKey === sc.key;
+            return (
+              <div
+                key={sc.key}
+                className={`inline-flex items-center rounded-xl border transition-all overflow-hidden ${
+                  isActive
+                    ? 'bg-blue-600 border-blue-600 text-white shadow-sm'
+                    : 'bg-gray-100 border-gray-200 text-gray-700 hover:border-blue-300'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setActiveSheet(sc.key)}
+                  className={`px-3 py-2 text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                    isActive ? 'text-white' : 'text-gray-700 hover:bg-blue-50 hover:text-blue-700'
+                  }`}
+                >
+                  <FileSpreadsheet size={14} /> {sc.title}
+                </button>
+                <div
+                  className={`flex items-center gap-1 px-1.5 py-1 border-l ${
+                    isActive ? 'border-blue-500/70 bg-blue-700/40' : 'border-gray-200 bg-white/80'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    disabled={Boolean(exportingPdfKey)}
+                    onClick={() => handleDownloadSheetPdf(sc.key)}
+                    title={`Download PDF — ${sc.title}`}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 transition-colors disabled:opacity-50 ${
+                      isActive
+                        ? 'bg-rose-500 hover:bg-rose-400 text-white'
+                        : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
+                    }`}
+                  >
+                    {isPdfBusy ? <Loader2 size={11} className="animate-spin" /> : <FileText size={11} />}
+                    PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadSheetXlsx(sc.key)}
+                    title={`Download XLSX — ${sc.title}`}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 transition-colors ${
+                      isActive
+                        ? 'bg-emerald-500 hover:bg-emerald-400 text-white'
+                        : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200'
+                    }`}
+                  >
+                    <FileSpreadsheet size={11} />
+                    XLSX
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
 
-        {activeSheet === 'sheet2' && (
-          <button
-            type="button"
-            onClick={() => setShowMonthlyCols((v) => !v)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold border flex items-center gap-1.5 transition-colors ${
-              showMonthlyCols
-                ? 'bg-indigo-600 text-white border-indigo-600'
-                : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50'
-            }`}
-          >
-            {showMonthlyCols ? <EyeOff size={13} /> : <Eye size={13} />}
-            {showMonthlyCols ? 'Sembunyikan Rincian Jan–Des' : 'Tampilkan Rincian Jan–Des'}
-          </button>
-        )}
+        {/* Bar Aksi Laporan Aktif */}
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold text-slate-600">
+              Sedang dibuka: <strong className="text-slate-900">{activeSheetConfig.title}</strong>
+            </span>
+            {activeSheet === 'sheet2' && (
+              <button
+                type="button"
+                onClick={() => setShowMonthlyCols((v) => !v)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border flex items-center gap-1.5 transition-colors ${
+                  showMonthlyCols
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50'
+                }`}
+              >
+                {showMonthlyCols ? <EyeOff size={12} /> : <Eye size={12} />}
+                {showMonthlyCols ? 'Sembunyikan Rincian Jan–Des' : 'Tampilkan Rincian Jan–Des'}
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={Boolean(exportingPdfKey)}
+              onClick={() => handleDownloadSheetPdf(activeSheet)}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 disabled:bg-rose-400 text-white flex items-center gap-1.5 shadow-2xs transition-colors"
+            >
+              {exportingPdfKey === activeSheet ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <FileText size={13} />
+              )}
+              {exportingPdfKey === activeSheet ? 'Membuat PDF...' : `Download PDF — ${activeSheetConfig.shortTitle}`}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDownloadSheetXlsx(activeSheet)}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 shadow-2xs transition-colors"
+            >
+              <Download size={13} />
+              Download XLSX — {activeSheetConfig.shortTitle}
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* ================================================================= */}
