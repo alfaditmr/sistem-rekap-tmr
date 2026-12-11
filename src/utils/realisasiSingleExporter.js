@@ -664,7 +664,7 @@ export const buildRealisasiSingleSheetPdfHtml = (
       .join('');
 
     return `
-      <div style="${baseCss}width:277mm;padding:4mm 2mm;">
+      <div style="${baseCss}width:1050px;padding:12px 10px;">
         <div style="text-align:center;margin-bottom:10px;line-height:1.35;">
           <div style="font-size:12px;font-weight:800;text-transform:uppercase;">DATA JUMLAH PENGUNJUNG DAN REALISASI PENDAPATAN DARI ${escHtml(meta.periodRangeText)}</div>
           <div style="font-size:10px;font-weight:700;text-transform:uppercase;">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN</div>
@@ -727,8 +727,8 @@ export const buildRealisasiSingleSheetPdfHtml = (
 
   if (sheetKey === 'sheet2') {
     const colCount = includeMonthlyCols ? 22 : 10;
-    const containerWidth = includeMonthlyCols ? '396mm' : '277mm';
-    const tableFont = includeMonthlyCols ? '6.6px' : '8.2px';
+    const containerWidth = includeMonthlyCols ? '1480px' : '1050px';
+    const tableFont = includeMonthlyCols ? '7.5px' : '9px';
 
     const renderRow = (row, { kode, no, name, hasVol = true, isGroup = false }) => {
       const bg = isGroup ? 'background:#e8f0fe;font-weight:700;' : '';
@@ -825,7 +825,7 @@ export const buildRealisasiSingleSheetPdfHtml = (
       : '';
 
     return `
-      <div style="${baseCss}width:${containerWidth};padding:3mm 2mm;">
+      <div style="${baseCss}width:${containerWidth};padding:10px 8px;">
         <div style="text-align:center;margin-bottom:8px;line-height:1.35;">
           <div style="font-size:12px;font-weight:800;text-transform:uppercase;">DATA REALISASI PENDAPATAN DARI ${escHtml(meta.periodRangeSheet2)}</div>
           <div style="font-size:10px;font-weight:700;text-transform:uppercase;">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN PROVINSI DKI JAKARTA</div>
@@ -906,7 +906,7 @@ export const buildRealisasiSingleSheetPdfHtml = (
     .join('');
 
   return `
-    <div style="${baseCss}width:190mm;padding:4mm 2mm;">
+    <div style="${baseCss}width:720px;padding:12px 10px;">
       <div style="text-align:center;margin-bottom:12px;line-height:1.4;">
         <div style="font-size:13px;font-weight:800;text-transform:uppercase;">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN</div>
         <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#1e293b;">REALISASI PENDAPATAN ${escHtml(meta.periodRangeText)}</div>
@@ -968,27 +968,67 @@ export const exportRealisasiSingleSheetPdf = async (
   const filename = `${getSingleSheetFileBaseName(sheetKey, reportData)}.pdf`;
   const isPortrait = sheetKey === 'sheet3';
   const paperFormat = sheetKey === 'sheet2' && includeMonthlyCols ? 'a3' : 'a4';
+  const captureWidthPx = isPortrait ? 720 : sheetKey === 'sheet2' && includeMonthlyCols ? 1480 : 1050;
 
-  // Gunakan html2pdf.js untuk download langsung file .pdf
+  // Gunakan html2pdf.js pada stage in-flow di (0, 0) langsung di bawah document.body
+  // (tanpa position:fixed / overflow:auto / left:-10000px) agar html2canvas selalu
+  // menangkap seluruh isi tabel dengan presisi dan tidak pernah menghasilkan halaman putih kosong.
   if (typeof window !== 'undefined' && typeof window.html2pdf === 'function') {
-    const host = document.createElement('div');
-    host.style.position = 'fixed';
-    host.style.left = '-10000px';
-    host.style.top = '0';
-    host.style.background = '#ffffff';
-    host.style.zIndex = '-1';
-    host.innerHTML = html;
-    document.body.appendChild(host);
+    const prevScrollX = window.scrollX || window.pageXOffset || 0;
+    const prevScrollY = window.scrollY || window.pageYOffset || 0;
+
+    const veil = document.createElement('div');
+    veil.id = 'tmr-pdf-veil';
+    veil.setAttribute('data-html2canvas-ignore', 'true');
+    veil.style.cssText =
+      'position:fixed;inset:0;z-index:999998;background:rgba(15,23,42,0.55);display:flex;align-items:center;justify-content:center;pointer-events:auto;';
+    const badge = document.createElement('div');
+    badge.style.cssText =
+      'background:#0f172a;color:#ffffff;font-family:Arial,sans-serif;font-size:13px;font-weight:700;padding:12px 20px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,0.35);';
+    badge.textContent = 'Sedang membuat dokumen PDF, mohon tunggu...';
+    veil.appendChild(badge);
+
+    const stage = document.createElement('div');
+    stage.style.cssText = `position:absolute;top:0;left:0;z-index:999997;background:#ffffff;width:${captureWidthPx}px;margin:0;padding:0;box-sizing:border-box;`;
+    stage.innerHTML = html;
+
+    document.body.appendChild(stage);
+    document.body.appendChild(veil);
 
     try {
-      const targetEl = host.firstElementChild || host;
+      window.scrollTo(0, 0);
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 100)))
+      );
+
+      const targetEl = stage.firstElementChild || stage;
+      const rect = targetEl.getBoundingClientRect();
+      const targetW = Math.ceil(rect.width || captureWidthPx);
+      const targetH = Math.ceil(rect.height || targetEl.scrollHeight || 800);
+
       await window
         .html2pdf()
         .set({
           margin: [8, 8, 8, 8],
           filename,
           image: { type: 'jpeg', quality: 0.98 },
-          html2canvas: { scale: 2, useCORS: true, letterRendering: true },
+          html2canvas: {
+            scale: 2,
+            useCORS: true,
+            backgroundColor: '#ffffff',
+            scrollX: 0,
+            scrollY: 0,
+            x: 0,
+            y: 0,
+            width: targetW,
+            height: targetH,
+            windowWidth: targetW + 40,
+            windowHeight: targetH + 40,
+            onclone: (clonedDoc) => {
+              const v = clonedDoc.getElementById('tmr-pdf-veil');
+              if (v) v.remove();
+            }
+          },
           jsPDF: {
             unit: 'mm',
             format: paperFormat,
@@ -999,7 +1039,9 @@ export const exportRealisasiSingleSheetPdf = async (
         .from(targetEl)
         .save();
     } finally {
-      if (host.parentNode) host.parentNode.removeChild(host);
+      if (veil.parentNode) veil.parentNode.removeChild(veil);
+      if (stage.parentNode) stage.parentNode.removeChild(stage);
+      window.scrollTo(prevScrollX, prevScrollY);
     }
     return;
   }
