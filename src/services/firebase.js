@@ -1,5 +1,5 @@
 import { initializeApp } from "firebase/app";
-import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, signInAnonymously } from "firebase/auth";
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "firebase/auth";
 import { getFirestore, doc, setDoc, updateDoc, getDoc, onSnapshot, collection, getDocs, writeBatch, deleteDoc } from "firebase/firestore";
 
 // ==========================================
@@ -33,7 +33,6 @@ export {
   signInWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
-  signInAnonymously,
   doc,
   setDoc,
   updateDoc,

@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import MultiDateCalendar from './MultiDateCalendar';
 import { getGlobalApiDataCache, mergeApiItemsIntoGlobalCache } from './utils/reportDataHelper';
+import { openSafeProofOrUrl } from './utils/securityHelper';
 
 export default function RekonBankTab({ 
   bankRows = [], 
@@ -509,15 +510,7 @@ export default function RekonBankTab({
   const handleViewProof = (e, url) => {
     e.preventDefault();
     if (!url) return;
-    if (url.startsWith('data:image')) {
-      const win = window.open();
-      if (win) {
-        win.document.write(`<html><head><title>Bukti Transfer</title></head><body style="margin:0;display:flex;justify-content:center;align-items:center;background:#222;"><img src="${url}" style="max-width:100%;max-height:100vh;" /></body></html>`);
-        win.document.close();
-      }
-    } else {
-      window.open(url, '_blank');
-    }
+    openSafeProofOrUrl(url, 'Bukti Transfer');
   };
 
   const uniqueBankDates = useMemo(() => {

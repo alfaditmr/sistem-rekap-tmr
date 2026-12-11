@@ -552,11 +552,12 @@ export default function PelimpahanBankModal({
     }
   };
 
-  // Buka langsung di WhatsApp
+  // Buka langsung di WhatsApp (aman anti-tabnabbing)
   const handleShareWhatsApp = () => {
     const encoded = encodeURIComponent(generatedMessage);
     const url = `https://api.whatsapp.com/send?text=${encoded}`;
-    window.open(url, '_blank');
+    const win = window.open(url, '_blank', 'noopener,noreferrer');
+    if (win) win.opener = null;
   };
 
   // Terapkan Tanggal Pelimpahan ke database Rekon (mengupdate signatureDate dan rekonOfficer)

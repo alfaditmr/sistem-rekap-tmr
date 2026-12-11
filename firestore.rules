@@ -1,0 +1,68 @@
+rules_version = '2';
+
+// ============================================================================
+// FIRESTORE SECURITY RULES — SISTEM REKAP STSU TMR RAGUNAN (rekap-stsu)
+// ============================================================================
+// Cara pasang:
+//   1. Buka Firebase Console -> Project "rekap-stsu" -> Firestore Database -> Rules
+//   2. Tempel seluruh isi file ini, lalu klik "Publish"
+//
+// Catatan:
+//   - Memblokir 100% akses tanpa login (request.auth == null) & login anonim.
+//   - Memblokir penghapusan dokumen (allow delete: if false) agar data tidak bisa
+//     dihapus paksa dari luar aplikasi.
+//   - Opsional (Sangat Disarankan): Isi daftar email resmi di ALLOWED_EMAILS
+//     di bawah agar hanya akun petugas/admin resmi TMR yang bisa baca & tulis.
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedInWithEmail() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.firebase.sign_in_provider == 'password';
+    }
+
+    // OPSIONAL — Sangat disarankan mengaktifkan whitelist email resmi TMR:
+    // Ganti baris "return isSignedInWithEmail();" dengan daftar email Anda, contoh:
+    //   return isSignedInWithEmail() && request.auth.token.email in [
+    //     'admin@tmr.com',
+    //     'bendahara@tmr.com'
+    //   ];
+    function isAuthorizedTmrUser() {
+      return isSignedInWithEmail();
+    }
+
+    // 1. Konfigurasi Master (tanda tangan, kategori, target APBD, kunci target, tutup buku, backup)
+    match /tmr_data/{docId} {
+      allow read: if isAuthorizedTmrUser();
+      allow create, update: if isAuthorizedTmrUser()
+        && request.resource.data is map;
+      allow delete: if false;
+    }
+
+    // 2. Partisi Laporan STSU Bulanan (format YYYY-MM)
+    match /tmr_report_months/{monthId} {
+      allow read: if isAuthorizedTmrUser();
+      allow create, update: if isAuthorizedTmrUser()
+        && monthId.matches('^[0-9]{4}-[0-9]{2}$|^unknown$')
+        && request.resource.data is map;
+      allow delete: if false;
+    }
+
+    // 3. Partisi Mutasi Rekon Bank Bulanan (format YYYY-MM)
+    match /tmr_bank_months/{monthId} {
+      allow read: if isAuthorizedTmrUser();
+      allow create, update: if isAuthorizedTmrUser()
+        && monthId.matches('^[0-9]{4}-[0-9]{2}$|^unknown$')
+        && request.resource.data is map;
+      allow delete: if false;
+    }
+
+    // 4. Default Deny — Tolak seluruh koleksi/path lain di luar 3 koleksi resmi di atas
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

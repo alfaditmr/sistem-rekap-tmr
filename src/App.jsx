@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { Settings, Edit, Printer, Plus, Trash, FileText, Calculator, CheckCircle, AlertCircle, Calendar, ChevronLeft, ChevronRight, Tag, Cloud, CloudOff, RefreshCw, ArrowUp, ArrowDown, Download, LogOut, Lock, Sparkles, Save, Database, CloudDownload, Table, FileSpreadsheet, User } from 'lucide-react';
+import { Settings, Edit, Printer, Plus, Trash, FileText, Calculator, CheckCircle, AlertCircle, Calendar, ChevronLeft, ChevronRight, Tag, Cloud, CloudOff, RefreshCw, ArrowUp, ArrowDown, Download, LogOut, Lock, Sparkles, Save, Database, CloudDownload, Table, FileSpreadsheet, User, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import RekonBankTab from './RekonBankTab';
 import TargetManager from './TargetManager';
 import TransitModal from './components/transit/TransitModal';
@@ -42,6 +42,13 @@ import {
 import { STANDARD_FACILITY_ITEMS, ensureStandardFacilityCategories } from './utils/categoryHelper';
 import { hasBankMutationConnection, resolveReportItemNominal } from './utils/bankConnectionStatus';
 import { applyTransitInjectionToReport } from './utils/transitInjectionHelper';
+import {
+  checkLoginThrottle,
+  recordLoginFailure,
+  clearLoginFailures,
+  purgeSensitiveLocalCache,
+  stripDangerousKeys
+} from './utils/securityHelper';
 
 // ==========================================
 // 🔴 FUNGSI PEMANGGILAN API GEMINI (LLM) 
@@ -857,8 +864,10 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [loginLockSec, setLoginLockSec] = useState(() => checkLoginThrottle().remainingSec);
 
   const [dbReady, setDbReady] = useState(false);
   const [syncStatus, setSyncStatus] = useState('offline');
@@ -883,9 +892,24 @@ export default function App() {
       const script = document.createElement('script');
       script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
       script.async = true;
+      script.crossOrigin = 'anonymous';
+      script.referrerPolicy = 'no-referrer';
       document.body.appendChild(script);
     }
   }, []);
+
+  // Countdown proteksi brute-force login
+  useEffect(() => {
+    if (loginLockSec <= 0) return;
+    const timer = setInterval(() => {
+      const status = checkLoginThrottle();
+      setLoginLockSec(status.remainingSec);
+      if (!status.blocked) {
+        setLoginError('');
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [loginLockSec]);
 
   useEffect(() => {
     if (!auth) return;
@@ -906,16 +930,120 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auth]);
 
+  const performSecureSignOut = async ({ reason = 'manual' } = {}) => {
+    try {
+      // Batalkan timer tulis localStorage tertunda agar tidak menulis ulang data setelah dibersihkan
+      if (pendingStorageTimersRef.current) {
+        Object.keys(pendingStorageTimersRef.current).forEach((k) => {
+          clearTimeout(pendingStorageTimersRef.current[k]);
+          delete pendingStorageTimersRef.current[k];
+        });
+      }
+      if (pendingStorageValuesRef.current) {
+        pendingStorageValuesRef.current = {};
+      }
+      if (auth) {
+        await signOut(auth);
+      }
+    } catch (e) {
+      console.error('Sign out error:', e);
+    } finally {
+      // Hapus seluruh cache sensitif dari localStorage & memori (aman untuk PC kantor bersama)
+      purgeSensitiveLocalCache();
+      setAllReports({});
+      setBankRows([]);
+      setTargets({});
+      setClosedMonths({});
+      setDbReady(false);
+      setPassword('');
+      setTopLevelRoute('home');
+      if (reason === 'idle') {
+        setLoginError('Sesi otomatis keluar demi keamanan karena tidak ada aktivitas selama 30 menit. Silakan login kembali.');
+      }
+    }
+  };
+
+  // Auto-Logout saat idle 30 menit (peringatan pada menit ke-28)
+  useEffect(() => {
+    if (!user) return;
+    const IDLE_LIMIT_MS = 30 * 60 * 1000;
+    const WARN_AT_MS = 28 * 60 * 1000;
+    let lastActivity = Date.now();
+    let warned = false;
+
+    const markActivity = () => {
+      const now = Date.now();
+      if (now - lastActivity > 1500) {
+        lastActivity = now;
+        warned = false;
+      }
+    };
+
+    const events = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'];
+    events.forEach((ev) => window.addEventListener(ev, markActivity, { passive: true }));
+
+    const interval = setInterval(() => {
+      const elapsed = Date.now() - lastActivity;
+      if (elapsed >= IDLE_LIMIT_MS) {
+        clearInterval(interval);
+        performSecureSignOut({ reason: 'idle' });
+      } else if (elapsed >= WARN_AT_MS && !warned) {
+        warned = true;
+        showToast('Peringatan Keamanan: Sesi akan otomatis keluar dalam 2 menit jika tidak ada aktivitas.');
+      }
+    }, 15000);
+
+    return () => {
+      clearInterval(interval);
+      events.forEach((ev) => window.removeEventListener(ev, markActivity));
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
+
   const handleLogin = async (e) => {
     e.preventDefault();
-    setLoginError(''); setIsLoggingIn(true);
-    try { await signInWithEmailAndPassword(auth, email, password); }
-    catch (err) { setLoginError('Akses Ditolak! Email atau Password salah.'); }
-    finally { setIsLoggingIn(false); }
+    const throttle = checkLoginThrottle();
+    if (throttle.blocked) {
+      setLoginLockSec(throttle.remainingSec);
+      setLoginError(`Terlalu banyak percobaan gagal. Demi keamanan, login dikunci sementara (${throttle.remainingSec} detik).`);
+      return;
+    }
+
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || !password) {
+      setLoginError('Email dan password wajib diisi.');
+      return;
+    }
+
+    setLoginError('');
+    setIsLoggingIn(true);
+    try {
+      await signInWithEmailAndPassword(auth, cleanEmail, password);
+      clearLoginFailures();
+      setLoginLockSec(0);
+      setPassword('');
+    } catch (err) {
+      const failStatus = recordLoginFailure();
+      if (failStatus.blocked) {
+        setLoginLockSec(failStatus.remainingSec);
+        setLoginError(`Terlalu banyak percobaan gagal (${failStatus.failedCount}x). Login dikunci sementara selama ${failStatus.remainingSec} detik.`);
+      } else {
+        const sisa = Math.max(0, 5 - failStatus.failedCount);
+        setLoginError(
+          sisa > 0
+            ? `Akses Ditolak! Email atau Password salah. (${sisa} percobaan lagi sebelum kunci sementara)`
+            : 'Akses Ditolak! Email atau Password salah.'
+        );
+      }
+    } finally {
+      setIsLoggingIn(false);
+    }
   };
 
   const handleLogout = async () => {
-    showConfirm("Anda yakin ingin keluar dari aplikasi?", async () => { await signOut(auth); });
+    showConfirm("Anda yakin ingin keluar dari aplikasi? Seluruh cache lokal di browser ini akan dibersihkan demi keamanan.", async () => {
+      await performSecureSignOut({ reason: 'manual' });
+    });
   };
 
   const getInitialState = (key, defaultValue) => {
@@ -1026,36 +1154,37 @@ export default function App() {
 
   const isFirstMountStorageRef = useRef(true);
   useEffect(() => {
-    if (isFirstMountStorageRef.current) return;
+    if (isFirstMountStorageRef.current || !user) return;
     scheduleLocalStorageWrite('tmr_v19_signatures', signatures, 250);
-  }, [signatures]);
+  }, [signatures, user]);
   useEffect(() => {
-    if (isFirstMountStorageRef.current) return;
+    if (isFirstMountStorageRef.current || !user) return;
     scheduleLocalStorageWrite('tmr_v19_categories', categories, 250);
-  }, [categories]);
+  }, [categories, user]);
   useEffect(() => {
-    if (isFirstMountStorageRef.current) return;
+    if (isFirstMountStorageRef.current || !user) return;
     scheduleLocalStorageWrite('tmr_v19_targets', targets, 250);
-  }, [targets]);
+  }, [targets, user]);
   useEffect(() => {
-    if (isFirstMountStorageRef.current) return;
+    if (isFirstMountStorageRef.current || !user) return;
     scheduleLocalStorageWrite('tmr_v19_closedMonths', closedMonths, 250);
-  }, [closedMonths]);
+  }, [closedMonths, user]);
   useEffect(() => {
-    if (isFirstMountStorageRef.current) return;
+    if (isFirstMountStorageRef.current || !user) return;
     scheduleLocalStorageWrite('tmr_v19_allReports', allReports, 400);
-  }, [allReports]);
+  }, [allReports, user]);
   useEffect(() => {
-    if (isFirstMountStorageRef.current) return;
+    if (isFirstMountStorageRef.current || !user) return;
     scheduleLocalStorageWrite('tmr_v19_bankRows', bankRows, 400);
-  }, [bankRows]);
+  }, [bankRows, user]);
   useEffect(() => {
     if (isFirstMountStorageRef.current) {
       isFirstMountStorageRef.current = false;
       return;
     }
+    if (!user) return;
     scheduleLocalStorageWrite('tmr_v19_api_ip', apiIpAddress, 250);
-  }, [apiIpAddress]);
+  }, [apiIpAddress, user]);
 
   const CLIENT_ID = useRef('tmr_' + Math.random().toString(36).substring(2, 10)).current;
   const stateRef = useRef({
@@ -1648,14 +1777,29 @@ export default function App() {
 
   const handleRestoreBackup = (file) => {
     if (!file) return;
+    const maxBytes = 25 * 1024 * 1024; // Maks 25 MB
+    if (!String(file.name || '').toLowerCase().endsWith('.json')) {
+      alert('Format file ditolak demi keamanan. Hanya file cadangan .json yang diperbolehkan.');
+      return;
+    }
+    if (file.size > maxBytes) {
+      alert('Ukuran file cadangan terlalu besar (maksimal 25 MB).');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = async (e) => {
       try {
-        const parsed = JSON.parse(e.target.result);
-        const payload = parsed.data || parsed;
+        const parsed = stripDangerousKeys(JSON.parse(e.target.result));
+        const payload = parsed?.data || parsed;
 
-        if (!payload.allReports && !payload.bankRows && !payload.categories) {
+        if (!payload || typeof payload !== 'object' || (!payload.allReports && !payload.bankRows && !payload.categories)) {
           throw new Error("Format file JSON tidak sesuai dengan standar cadangan TMR Ragunan.");
+        }
+        if (payload.allReports && (typeof payload.allReports !== 'object' || Array.isArray(payload.allReports))) {
+          throw new Error("Struktur allReports pada file cadangan tidak valid.");
+        }
+        if (payload.bankRows && !Array.isArray(payload.bankRows)) {
+          throw new Error("Struktur bankRows pada file cadangan tidak valid.");
         }
 
         const rawReports = payload.allReports || {};
@@ -3617,9 +3761,57 @@ export default function App() {
           <p className="text-center text-gray-500 text-sm mb-8">Silakan login untuk mengakses brankas data STSU.</p>
           {loginError && <div className="bg-red-50 text-red-600 p-3 rounded-lg text-sm mb-6 flex items-center gap-2 border border-red-100"><AlertCircle size={18} className="shrink-0" /> {safeString(loginError)}</div>}
           <form onSubmit={handleLogin} className="space-y-5">
-            <div><label className="block text-xs font-bold text-gray-600 uppercase mb-1">Email / Username</label><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required className="w-full bg-gray-50 border border-gray-300 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-green-500 focus:bg-white transition-all font-medium" placeholder="kasir@stsu.com" /></div>
-            <div><label className="block text-xs font-bold text-gray-600 uppercase mb-1">Password</label><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required className="w-full bg-gray-50 border border-gray-300 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-green-500 focus:bg-white transition-all font-medium" placeholder="••••••••" /></div>
-            <button type="submit" disabled={isLoggingIn} className="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3.5 rounded-xl transition-all shadow-md mt-2 disabled:bg-gray-400">{isLoggingIn ? 'Memeriksa Kredensial...' : 'Masuk ke Aplikasi'}</button>
+            <div>
+              <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Email / Username</label>
+              <input
+                type="email"
+                autoComplete="username"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                disabled={loginLockSec > 0}
+                className="w-full bg-gray-50 border border-gray-300 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-green-500 focus:bg-white disabled:opacity-60 transition-all font-medium"
+                placeholder="kasir@stsu.com"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Password</label>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  disabled={loginLockSec > 0}
+                  className="w-full bg-gray-50 border border-gray-300 rounded-xl pl-4 pr-11 py-3 outline-none focus:ring-2 focus:ring-green-500 focus:bg-white disabled:opacity-60 transition-all font-medium"
+                  placeholder="••••••••"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-1"
+                  aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={isLoggingIn || loginLockSec > 0}
+              className="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3.5 rounded-xl transition-all shadow-md mt-2 disabled:bg-gray-400 disabled:cursor-not-allowed"
+            >
+              {loginLockSec > 0
+                ? `Login Dikunci Sementara (${loginLockSec} dtk)`
+                : isLoggingIn
+                  ? 'Memeriksa Kredensial...'
+                  : 'Masuk ke Aplikasi'}
+            </button>
+            <div className="pt-2 flex items-center justify-center gap-1.5 text-[11px] text-gray-400 font-medium">
+              <ShieldCheck size={14} className="text-green-600 shrink-0" />
+              <span>Dilindungi Anti Brute-Force &amp; Auto-Logout Idle 30 Menit</span>
+            </div>
           </form>
         </div>
       </div>
