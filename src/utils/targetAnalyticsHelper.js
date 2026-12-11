@@ -319,7 +319,7 @@ export const buildTargetDashboardMetrics = (
       groupLabel: def.group === 'blud' ? (groupNameMap[def.id] || 'Pendapatan BLUD') : (groupNameMap[def.group] || def.group),
       categoryType: def.group === 'blud' ? 'BLUD' : 'Retribusi',
       rencanaRp,
-      rencanaVol: def.tarif > 0 ? Math.round((rencanaRp / def.tarif) * 100) / 100 : 0,
+      rencanaVol: def.tarif > 0 ? Math.round(rencanaRp / def.tarif) : 0,
       realisasiRp,
       realisasiVol: Number(row?.realisasiVol || 0),
       selisihRp,

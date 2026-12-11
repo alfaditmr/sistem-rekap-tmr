@@ -252,7 +252,7 @@ export const RETRIBUSI_STANDARD_ROWS = [
     id: 'juru_foto',
     name: 'Juru Foto',
     match: ({ itemName, catName }) =>
-      /juru\s*foto|jurufoto|pengambilan\s*foto|ambil\s*foto|layanan\s*foto|pelayanan\s*foto/i.test(`${itemName} ${catName}`) &&
+      /juru\s*foto|jurufoto|jasa\s*foto|retribusi\s*foto|pengambilan\s*foto|ambil\s*foto|layanan\s*foto|pelayanan\s*foto/i.test(`${itemName} ${catName}`) &&
       !/satwa|pre[\s-]*wed/i.test(`${itemName} ${catName}`)
   },
   {
@@ -271,12 +271,14 @@ export const RETRIBUSI_STANDARD_ROWS = [
   {
     id: 'guide_indo',
     name: 'Jasa Pemandu Wisata/ Guide Bahasa Indonesia',
-    match: ({ itemName }) => /(?:pemandu|guide).*indo/i.test(itemName)
+    match: ({ itemName, catName }) =>
+      /(?:pemandu|guide)/i.test(`${itemName} ${catName}`) &&
+      !/(?:inggris|\beng\b)/i.test(`${itemName} ${catName}`)
   },
   {
     id: 'guide_inggris',
     name: 'Jasa Pemandu Wisata/ Guide Bahasa Inggris',
-    match: ({ itemName }) => /(?:pemandu|guide).*(?:inggris|eng)/i.test(itemName)
+    match: ({ itemName, catName }) => /(?:pemandu|guide).*(?:inggris|\beng\b)/i.test(`${itemName} ${catName}`)
   }
 ];
 

@@ -63,7 +63,7 @@ const safePct = (real, target) => {
 
 const calcVolume = (rp, tarif) => {
   if (!tarif || tarif <= 0 || !rp) return 0;
-  return Math.round((rp / tarif) * 100) / 100;
+  return Math.round(rp / tarif);
 };
 
 const formatDateIndoUpper = (ymd = '') => {
@@ -125,6 +125,12 @@ export const mapTransactionToRealisasiId = ({
   if (/parkir/i.test(combined)) return 'parkir_gol3';
   if (/pedagang|\bpkl\b|tikar/i.test(combined)) return dayOfWeek === 0 ? 'dagang_libur' : 'dagang_biasa';
   if (/promo/i.test(combined)) return 'promo_produk';
+  if (/jasa\s*foto|juru\s*foto|retribusi\s*foto|pengambilan\s*foto|ambil\s*foto/i.test(combined) && !/satwa|pre[\s-]*wed/i.test(combined)) {
+    return 'juru_foto';
+  }
+  if (/pemandu|guide/i.test(combined)) {
+    return /(?:inggris|\beng\b)/i.test(combined) ? 'pemandu_en' : 'pemandu_id';
+  }
   if (/fasilitas|sewa|panggung|lahan|gedung|foto/i.test(combined)) return 'lahan_terbuka';
   return 'blud_pengembangan';
 };
@@ -315,7 +321,7 @@ export const buildRealisasiReportData = ({
     const rencanaRp = Number(effectiveTargets[def.id] || 0);
     const rencanaVol = def.tarif > 0 ? calcVolume(rencanaRp, def.tarif) : 0;
     const selisihRp = realisasiRp - rencanaRp;
-    const selisihVol = def.tarif > 0 ? Math.round((realisasiVol - rencanaVol) * 100) / 100 : 0;
+    const selisihVol = def.tarif > 0 ? Math.round(realisasiVol - rencanaVol) : 0;
     const persen = safePct(realisasiRp, rencanaRp);
 
     itemRowsMap[def.id] = {
@@ -351,14 +357,14 @@ export const buildRealisasiReportData = ({
     });
     return {
       rencanaRp,
-      rencanaVol: Math.round(rencanaVol * 100) / 100,
+      rencanaVol: Math.round(rencanaVol),
       realisasiRp,
-      realisasiVol: Math.round(realisasiVol * 100) / 100,
+      realisasiVol: Math.round(realisasiVol),
       selisihRp: realisasiRp - rencanaRp,
-      selisihVol: Math.round((realisasiVol - rencanaVol) * 100) / 100,
+      selisihVol: Math.round(realisasiVol - rencanaVol),
       persen: safePct(realisasiRp, rencanaRp),
       monthlyRp,
-      monthlyVol: monthlyVol.map((v) => Math.round(v * 100) / 100)
+      monthlyVol: monthlyVol.map((v) => Math.round(v))
     };
   };
 

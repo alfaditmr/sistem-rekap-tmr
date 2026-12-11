@@ -212,7 +212,7 @@ const buildStylesXml = () => `<?xml version="1.0" encoding="UTF-8" standalone="y
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <numFmts count="3">
     <numFmt numFmtId="164" formatCode="#,##0"/>
-    <numFmt numFmtId="165" formatCode="#,##0.##"/>
+    <numFmt numFmtId="165" formatCode="#,##0"/>
     <numFmt numFmtId="166" formatCode="0.00&quot;%&quot;"/>
   </numFmts>
   <fonts count="8">

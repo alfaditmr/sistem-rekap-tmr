@@ -36,11 +36,7 @@ import {
 
 const fmtPct = (v) => `${(Number(v) || 0).toFixed(2)}%`;
 const fmtNum = (v) => (Number(v) || 0).toLocaleString('id-ID');
-const fmtVol = (v) => {
-  const n = Number(v) || 0;
-  if (Number.isInteger(n)) return n.toLocaleString('id-ID');
-  return n.toLocaleString('id-ID', { maximumFractionDigits: 2 });
-};
+const fmtVol = (v) => Math.round(Number(v) || 0).toLocaleString('id-ID');
 
 /**
  * Komponen Laporan Realisasi Pendapatan & Pengunjung (3 Sheet)
