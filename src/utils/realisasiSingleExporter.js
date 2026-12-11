@@ -74,7 +74,7 @@ const buildSheet1XlsxDef = (reportData, sig) => {
 
   pushMergeRow(`DATA JUMLAH PENGUNJUNG DAN REALISASI PENDAPATAN DARI ${meta.periodRangeText}`, S.TITLE, 24);
   pushMergeRow('UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN', S.SUBTITLE, 18);
-  pushMergeRow('DINAS PERTAMANAN DAN HUTAN KOTA PROV DKI JAKARTA', S.SUBTITLE, 18);
+  pushMergeRow('DINAS PERTAMANAN DAN HUTAN KOTA PROVINSI DKI JAKARTA', S.SUBTITLE, 18);
   rows.push({ height: 10, cells: [] });
 
   // Header baris 5 & 6
@@ -97,7 +97,7 @@ const buildSheet1XlsxDef = (reportData, sig) => {
       { col: 12, type: 's', value: '', style: S.HDR_BLUE },
       { col: 13, type: 's', value: 'JML KENDARAAN', style: S.HDR_BLUE },
       { col: 14, type: 's', value: 'PENDAPATAN RETRIBUSI (Rp.)', style: S.HDR_YELLOW },
-      { col: 15, type: 's', value: 'KERJASAMA PIHAK KE 3 (Rp.)', style: S.HDR_YELLOW },
+      { col: 15, type: 's', value: 'KERJA SAMA PIHAK KETIGA (Rp.)', style: S.HDR_YELLOW },
       { col: 16, type: 's', value: 'JASA GIRO (Rp.)', style: S.HDR_YELLOW },
       { col: 17, type: 's', value: 'PENGEMBANGAN USAHA (Rp.)', style: S.HDR_YELLOW },
       { col: 18, type: 's', value: 'TOTAL PENDAPATAN (Rp.)', style: S.HDR_GREEN }
@@ -670,7 +670,7 @@ export const buildRealisasiSingleSheetPdfHtml = (
         <div style="text-align:center;margin-bottom:12px;line-height:1.45;">
           <div style="font-size:12.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.2px;">DATA JUMLAH PENGUNJUNG DAN REALISASI PENDAPATAN DARI ${escHtml(meta.periodRangeText)}</div>
           <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN</div>
-          <div style="font-size:10px;font-weight:600;text-transform:uppercase;color:#334155;">DINAS PERTAMANAN DAN HUTAN KOTA PROV DKI JAKARTA</div>
+          <div style="font-size:10px;font-weight:600;text-transform:uppercase;color:#334155;">DINAS PERTAMANAN DAN HUTAN KOTA PROVINSI DKI JAKARTA</div>
         </div>
         <table style="width:100%;border-collapse:collapse;font-size:7.8px;line-height:1.3;">
           <thead>
@@ -684,7 +684,7 @@ export const buildRealisasiSingleSheetPdfHtml = (
               <th colspan="5" style="border:1px solid #64748b;padding:4px 3px;text-align:center;">KENDARAAN</th>
               <th style="border:1px solid #64748b;border-bottom:none;padding:5px 3px 1px 3px;text-align:center;background:#bfdbfe;vertical-align:bottom;">JML</th>
               <th style="border:1px solid #64748b;border-bottom:none;padding:5px 3px 1px 3px;text-align:center;background:#fef3c7;vertical-align:bottom;">PENDAPATAN</th>
-              <th style="border:1px solid #64748b;border-bottom:none;padding:5px 3px 1px 3px;text-align:center;background:#fef3c7;vertical-align:bottom;">KERJASAMA</th>
+              <th style="border:1px solid #64748b;border-bottom:none;padding:5px 3px 1px 3px;text-align:center;background:#fef3c7;vertical-align:bottom;">KERJA SAMA</th>
               <th style="border:1px solid #64748b;border-bottom:none;padding:5px 3px 1px 3px;text-align:center;background:#fef3c7;vertical-align:bottom;">JASA</th>
               <th style="border:1px solid #64748b;border-bottom:none;padding:5px 3px 1px 3px;text-align:center;background:#fef3c7;vertical-align:bottom;">PENGEMBANGAN</th>
               <th style="border:1px solid #64748b;border-bottom:none;padding:5px 3px 1px 3px;text-align:center;background:#d1fae5;vertical-align:bottom;">TOTAL</th>
@@ -704,7 +704,7 @@ export const buildRealisasiSingleSheetPdfHtml = (
               <th style="border:1px solid #64748b;padding:4px 2px;background:#eff6ff;text-align:center;">SEPEDA</th>
               <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 5px 3px;background:#bfdbfe;text-align:center;vertical-align:top;">KENDARAAN</th>
               <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 5px 3px;background:#fef3c7;text-align:center;vertical-align:top;">RETRIBUSI (Rp.)</th>
-              <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 5px 3px;background:#fef3c7;text-align:center;vertical-align:top;">PIHAK KE 3</th>
+              <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 5px 3px;background:#fef3c7;text-align:center;vertical-align:top;">PIHAK KETIGA</th>
               <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 5px 3px;background:#fef3c7;text-align:center;vertical-align:top;">GIRO</th>
               <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 5px 3px;background:#fef3c7;text-align:center;vertical-align:top;">USAHA</th>
               <th style="border:1px solid #64748b;border-top:none;padding:1px 3px 5px 3px;background:#d1fae5;text-align:center;vertical-align:top;">PENDAPATAN (Rp.)</th>

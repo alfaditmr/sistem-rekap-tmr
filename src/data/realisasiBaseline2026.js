@@ -16,7 +16,7 @@
 
 export const REALISASI_MONTH_NAMES = [
   'JANUARI',
-  'PEBRUARI',
+  'FEBRUARI',
   'MARET',
   'APRIL',
   'MEI',
@@ -25,7 +25,7 @@ export const REALISASI_MONTH_NAMES = [
   'AGUSTUS',
   'SEPTEMBER',
   'OKTOBER',
-  'NOPEMBER',
+  'NOVEMBER',
   'DESEMBER'
 ];
 
@@ -105,10 +105,10 @@ export const REALISASI_ITEMS_DEF = [
   { id: 'unta', group: 'rekreasi', no: '', subKode: '', name: 'Unta Tunggang', tarif: 7500, masterIds: ['unta'] },
   { id: 'gajah', group: 'rekreasi', no: '', subKode: '', name: 'Gajah Tunggang', tarif: 7500, masterIds: ['gajah'] },
   { id: 'tsa', group: 'rekreasi', no: '', subKode: '', name: 'Taman Satwa Anak', tarif: 2500, masterIds: ['tsa'] },
-  { id: 'pps_wd', group: 'rekreasi', no: '', subKode: '', subGroupLabel: 'Masuk Pusat Primata Schmutzer:', name: 'Hari Selasa s.d Jumat Dewasa/Anak (3> Tahun)', tarif: 6000, masterIds: ['pps_wd_dws', 'pps_wd_ank'] },
-  { id: 'pps_we', group: 'rekreasi', no: '', subKode: '', name: 'Hari Sabtu s.d. Minggu/Libur Nasional Dewasa/Anak (>3 tahun)', tarif: 7500, masterIds: ['pps_we_dws', 'pps_we_ank'] },
-  { id: 'pps_romb_wd', group: 'rekreasi', no: '', subKode: '', subGroupLabel: 'Rombongan pelajar/mahasiswa/panti sosial paling sedikit 40 (empat puluh) orang dikenakan tarif 75% (tujuh puluh lima persen) dari tarif yang berlaku, dengan rincian sebagai berikut:', name: 'Hari Selasa s.d Jumat Dewasa/Anak (3> Tahun)', tarif: 4500, masterIds: ['pps_romb_wd_dws', 'pps_romb_wd_ank'] },
-  { id: 'pps_romb_we', group: 'rekreasi', no: '', subKode: '', name: 'Hari Sabtu s.d. Minggu/Libur Nasional Dewasa/Anak (>3 tahun)', tarif: 5625, masterIds: ['pps_romb_we_dws', 'pps_romb_we_ank'] },
+  { id: 'pps_wd', group: 'rekreasi', no: '', subKode: '', subGroupLabel: 'Masuk Pusat Primata Schmutzer:', name: 'Hari Selasa s.d. Jumat Dewasa/Anak (>3 Tahun)', tarif: 6000, masterIds: ['pps_wd_dws', 'pps_wd_ank'] },
+  { id: 'pps_we', group: 'rekreasi', no: '', subKode: '', name: 'Hari Sabtu s.d. Minggu/Libur Nasional Dewasa/Anak (>3 Tahun)', tarif: 7500, masterIds: ['pps_we_dws', 'pps_we_ank'] },
+  { id: 'pps_romb_wd', group: 'rekreasi', no: '', subKode: '', subGroupLabel: 'Rombongan pelajar/mahasiswa/panti sosial paling sedikit 40 (empat puluh) orang dikenakan tarif 75% (tujuh puluh lima persen) dari tarif yang berlaku, dengan rincian sebagai berikut:', name: 'Hari Selasa s.d. Jumat Dewasa/Anak (>3 Tahun)', tarif: 4500, masterIds: ['pps_romb_wd_dws', 'pps_romb_wd_ank'] },
+  { id: 'pps_romb_we', group: 'rekreasi', no: '', subKode: '', name: 'Hari Sabtu s.d. Minggu/Libur Nasional Dewasa/Anak (>3 Tahun)', tarif: 5625, masterIds: ['pps_romb_we_dws', 'pps_romb_we_ank'] },
   { id: 'canopy', group: 'rekreasi', no: '', subKode: '', name: 'Canopy Bridge/Jembatan Kanopi', tarif: 10000, masterIds: ['canopy'] },
 
   // === 2. RETRIBUSI PENYEDIAAN TEMPAT KEGIATAN USAHA (4.1.02.02.012.00001) ===

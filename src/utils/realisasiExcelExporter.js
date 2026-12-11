@@ -277,7 +277,7 @@ const buildSheet1Xml = (reportData, sig) => {
 
   rowsXml.push(`<Row ss:Height="20">${sCell(`DATA JUMLAH PENGUNJUNG DAN REALISASI PENDAPATAN DARI ${meta.periodRangeText}`, 'Title', 17)}</Row>`);
   rowsXml.push(`<Row ss:Height="18">${sCell('UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN', 'SubTitle', 17)}</Row>`);
-  rowsXml.push(`<Row ss:Height="18">${sCell('DINAS PERTAMANAN DAN HUTAN KOTA PROV DKI JAKARTA', 'SubTitle', 17)}</Row>`);
+  rowsXml.push(`<Row ss:Height="18">${sCell('DINAS PERTAMANAN DAN HUTAN KOTA PROVINSI DKI JAKARTA', 'SubTitle', 17)}</Row>`);
   rowsXml.push(`<Row ss:Height="10"></Row>`);
 
   // Header baris 1
@@ -292,7 +292,7 @@ const buildSheet1Xml = (reportData, sig) => {
       sCell('KENDARAAN', 'Hdr', 4, 0) +
       sCell('JUMLAH KENDARAAN', 'Hdr', 0, 1) +
       sCell('PENDAPATAN RETRIBUSI (Rp.)', 'HdrYellow', 0, 1) +
-      sCell('KERJASAMA PIHAK KE 3', 'HdrYellow', 0, 1) +
+      sCell('KERJA SAMA PIHAK KETIGA', 'HdrYellow', 0, 1) +
       sCell('JASA GIRO', 'HdrYellow', 0, 1) +
       sCell('PENGEMBANGAN USAHA', 'HdrYellow', 0, 1) +
       sCell('TOTAL PENDAPATAN (Rp.)', 'HdrYellow', 0, 1) +

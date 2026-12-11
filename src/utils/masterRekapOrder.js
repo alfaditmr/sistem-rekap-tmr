@@ -70,25 +70,25 @@ export const RETRIBUSI_STANDARD_ROWS = [
   },
   {
     id: 'pps_wd_dws',
-    name: "PPS Hari Selasa-Jum'at Dewasa",
+    name: "PPS Hari Selasa-Jumat Dewasa",
     match: ({ itemName, dayOfWeek }) =>
       isPpsText(itemName) && /dewasa/i.test(itemName) && !isRombText(itemName) && isPpsWeekday(itemName, dayOfWeek)
   },
   {
     id: 'pps_wd_ank',
-    name: "PPS Hari Selasa-Jum'at Anak",
+    name: "PPS Hari Selasa-Jumat Anak",
     match: ({ itemName, dayOfWeek }) =>
       isPpsText(itemName) && /anak/i.test(itemName) && !isRombText(itemName) && isPpsWeekday(itemName, dayOfWeek)
   },
   {
     id: 'pps_romb_wd_dws',
-    name: "Romb PPS Hari Selasa-Jum'at Dewasa",
+    name: "Romb PPS Hari Selasa-Jumat Dewasa",
     match: ({ itemName, dayOfWeek }) =>
       isPpsText(itemName) && isRombText(itemName) && /dewasa/i.test(itemName) && isPpsWeekday(itemName, dayOfWeek)
   },
   {
     id: 'pps_romb_wd_ank',
-    name: "Romb PPS Hari Selasa-Jum'at Anak",
+    name: "Romb PPS Hari Selasa-Jumat Anak",
     match: ({ itemName, dayOfWeek }) =>
       isPpsText(itemName) && isRombText(itemName) && /anak/i.test(itemName) && isPpsWeekday(itemName, dayOfWeek)
   },

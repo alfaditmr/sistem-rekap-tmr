@@ -82,7 +82,7 @@ const formatShortRangeLabel = (dateFrom = '', dateTo = '') => {
   const fm = BULAN_INDO_SHORT_LOWER[parseInt(f[1], 10)] || f[1];
   const td = parseInt(t[2], 10);
   const tm = BULAN_INDO_SHORT_LOWER[parseInt(t[1], 10)] || t[1];
-  return `${fd} ${fm} s.d ${td} ${tm}`;
+  return `${fd} ${fm} s.d. ${td} ${tm}`;
 };
 
 /**
@@ -537,8 +537,8 @@ export const buildRealisasiReportData = ({
       year: targetYear,
       dateFrom: effFrom,
       dateTo: effTo,
-      periodRangeText: `${fromDay} ${fromMonthUpper} S.D ${toDay} ${toMonthUpper} ${targetYear}`,
-      periodRangeSheet2: `${fromDay} ${fromMonthUpper} S.D ${toDay} ${toMonthUpper} TAHUN ${targetYear}`,
+      periodRangeText: `${fromDay} ${fromMonthUpper} S.D. ${toDay} ${toMonthUpper} ${targetYear}`,
+      periodRangeSheet2: `${fromDay} ${fromMonthUpper} S.D. ${toDay} ${toMonthUpper} TAHUN ${targetYear}`,
       sheet1Name: `TH ${targetYear}`,
       sheet2Name: `${endMonthProper} ${shortYear}`,
       sheet3Name: formatShortRangeLabel(effFrom, effTo),

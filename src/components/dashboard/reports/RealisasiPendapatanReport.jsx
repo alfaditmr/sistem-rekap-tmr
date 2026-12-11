@@ -481,7 +481,7 @@ export default function RealisasiPendapatanReport({
               UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN
             </div>
             <div className="text-xs font-semibold text-gray-600 uppercase">
-              DINAS PERTAMANAN DAN HUTAN KOTA PROV DKI JAKARTA
+              DINAS PERTAMANAN DAN HUTAN KOTA PROVINSI DKI JAKARTA
             </div>
           </div>
 
@@ -498,7 +498,7 @@ export default function RealisasiPendapatanReport({
                   <th colSpan={5} className="border border-gray-300 px-2 py-1.5 text-center">KENDARAAN</th>
                   <th rowSpan={2} className="border border-gray-300 px-2 py-2 text-right bg-blue-200/60">JML KENDARAAN</th>
                   <th rowSpan={2} className="border border-gray-300 px-2.5 py-2 text-right bg-amber-100/80">PENDAPATAN RETRIBUSI (Rp.)</th>
-                  <th rowSpan={2} className="border border-gray-300 px-2.5 py-2 text-right bg-amber-100/80">KERJASAMA PIHAK KE 3</th>
+                  <th rowSpan={2} className="border border-gray-300 px-2.5 py-2 text-right bg-amber-100/80">KERJA SAMA PIHAK KETIGA</th>
                   <th rowSpan={2} className="border border-gray-300 px-2.5 py-2 text-right bg-amber-100/80">JASA GIRO</th>
                   <th rowSpan={2} className="border border-gray-300 px-2.5 py-2 text-right bg-amber-100/80">PENGEMBANGAN USAHA</th>
                   <th rowSpan={2} className="border border-gray-300 px-3 py-2 text-right bg-emerald-100">TOTAL PENDAPATAN (Rp.)</th>

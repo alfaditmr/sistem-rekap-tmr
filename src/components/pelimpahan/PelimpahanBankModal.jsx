@@ -475,7 +475,7 @@ export default function PelimpahanBankModal({
         return 'Tidak ada transaksi pada tanggal yang dipilih.';
       }
 
-      return `${sections.join('\n\n')}\n\nSilahkan dilimpahkan\nTerima kasih 🙏`;
+      return `${sections.join('\n\n')}\n\nSilakan dilimpahkan\nTerima kasih 🙏`;
     } else {
       // -------------------------------------------------------------
       // FORMAT REKON PELIMPAHAN 2:
@@ -516,7 +516,7 @@ export default function PelimpahanBankModal({
         return 'Tidak ada transaksi pada tanggal yang dipilih.';
       }
 
-      return `Selamat Siang\n\n${dateBlocks.join('\n\n')}\n\nSilahkan dilimpahkan\nTerima kasih 🙏`;
+      return `Selamat Siang\n\n${dateBlocks.join('\n\n')}\n\nSilakan dilimpahkan\nTerima kasih 🙏`;
     }
   }, [activeType, sortedDates, aggregatedData]);
 
