@@ -1421,8 +1421,6 @@ export default function RekapExcelTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dashboardTab, selectedReportType, safeReportMonth, allReports, categories, bankRows, apiData, rekonOfficerName, closedMonths, realisasiYear, realisasiDateFrom, realisasiDateTo, realisasiTargets]);
 
-  if (dashboardTab && dashboardTab !== 'rekap') return null;
-
   // Pada mode khusus Bagian Keuangan (Read-Only), pastikan hanya 2 laporan yang dapat dibuka
   const effectiveSelectedReport = financeViewerMode
     ? (selectedReportType === 'realisasi_pendapatan' ? 'realisasi_pendapatan' : 'rekapitulasi')
@@ -1433,6 +1431,8 @@ export default function RekapExcelTab({
       setSelectedReportType('rekapitulasi');
     }
   }, [financeViewerMode, selectedReportType, setSelectedReportType]);
+
+  if (dashboardTab && dashboardTab !== 'rekap') return null;
 
   return (
     <div className="mt-2">

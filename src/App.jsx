@@ -3991,7 +3991,7 @@ export default function App() {
           <FinanceDashboardView
             user={user}
             syncStatus={syncStatus}
-            onRefreshCloud={handleRefreshFromCloud}
+            onRefreshCloud={() => pullLatestFromCloud(true)}
             onLogout={handleLogout}
             excelReportMonth={excelReportMonth}
             setExcelReportMonth={setExcelReportMonth}
