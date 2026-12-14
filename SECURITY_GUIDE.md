@@ -24,8 +24,9 @@ File ini merangkum seluruh lapisan keamanan yang sudah aktif di kode aplikasi **
    - Preview bukti transfer di `RekonBankTab.jsx` tidak lagi memakai `document.write()` HTML mentah, melainkan validasi ketat protokol/MIME + DOM `createElement('img')` dan `noopener,noreferrer`.
 5. **Proteksi Restore Backup JSON**
    - Memvalidasi ekstensi `.json`, batas ukuran maksimal 25 MB, validasi struktur objek, dan menghapus kunci berbahaya (`__proto__`, `constructor`, `prototype`) untuk mencegah *Prototype Pollution*.
-6. **Proteksi Operasional Data**
+6. **Proteksi Operasional Data & RBAC (Admin vs Bagian Keuangan)**
    - Tutup Buku Bulanan + Kunci Target Pendapatan (APBD / APBD-P) + Verifikasi ulang password admin saat Reset STSU + Menghapus fungsi `signInAnonymously`.
+   - Pemisahan peran akses (`src/utils/roleHelper.js` & `firestore.rules`): akun **`usertmr@ragunanzoo.com`** (Bagian Keuangan) otomatis diarahkan ke portal *Read-Only* (hanya dapat melihat & mengunduh *Master Rekapitulasi Harian* & *Realisasi Pendapatan 3 Sheet*), dan seluruh operasi tulis/ubah/hapus diblokir baik di aplikasi maupun di server Firestore.
 
 ---
 

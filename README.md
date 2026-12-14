@@ -1,75 +1,56 @@
 # Sistem Rekapitulasi Pendapatan & Pelaporan STSU
 **Unit Pengelola Taman Margasatwa Ragunan (UP TMR)**  
-*Seksi Pelayanan dan Informasi — Pemerintah Provinsi DKI Jakarta*
+*Seksi Pelayanan dan Informasi — Dinas Pertamanan dan Hutan Kota Provinsi DKI Jakarta*
 
-Aplikasi web manajemen pendapatan daerah dan pelaporan **Surat Tanda Setor Uang (STSU)** terintegrasi dengan sinkronisasi *real-time* multi-PC berbasis partisi bulanan (*Monthly Sharding*), rekonsiliasi rekening koran Bank DKI, ruang transit otomasi Bot 3A & IWM bervalidasi tarif Perda DKI Jakarta, pencetakan dokumen STSU multi-format (Format Baru Pemasaran, Format Dinas berkop surat resmi, Format Standar, serta Continuous Form NCR Dot Matrix), dan ekspor laporan Excel resmi kedinasan.
-
----
-
-## 🌟 Fitur Utama (Kondisi Sistem Saat Ini — `tmr_v19`)
-
-1. **Real-Time Multi-PC Cloud Sharding:**
-   - Arsitektur partisi bulanan (`tmr_bank_months` dan `tmr_report_months`) pada Google Firebase Firestore dengan deteksi perubahan *delta hash* (< 0,5 detik *debounce*) untuk performa instan dan hemat kuota Cloud.
-   - Dilengkapi *Master Cold Storage* otomatis dan penyimpanan ganda ke `localStorage`.
-
-2. **Pusat Cadangan & Pemulihan Database Offline (`.json`):**
-   - Ekspor seluruh database (`allReports`, `bankRows`, `categories`, `signatures`, `targets`, `closedMonths`) ke dalam satu file `.json` standar `tmr_v19`.
-   - Pemulihan (*restore*) cerdas dengan rekonsiliasi *orphan* otomatis dan penyelarasan penuh ke seluruh partisi Cloud.
-
-3. **Tutup Buku Bulanan (*Period Locking*):**
-   - Mengunci periode laporan bulanan (`YYYY-MM`) yang telah selesai diaudit agar berstatus *Read-Only* (termasuk mengunci input form harian, nomor urut STSU, dan tanggal tanda tangan).
-
-4. **Input STSU Harian, Auto-Split/Merge & Standardisasi Kategori:**
-   - Mendukung **STSU Utama (SU)** dan **STSU Lain-lain (SU/L)** dengan fitur *Auto-Split* (memisahkan multi-kategori ke lembar `lain_1`, `lain_2`, dst.) dan *Auto-Merge* (menggabungkan kategori yang sama di tanggal yang sama).
-   - Standardisasi otomatis 21 sub-kategori *Pemakaian Fasilitas TMR* (`categoryHelper.js`) yang selaras dengan 23 pos baku laporan pemasaran.
-
-5. **Rekon Bank DKI, Multi-Alokasi & Proteksi Bukti Transfer:**
-   - Pencocokan (*pairing*) mutasi rekening koran Bank DKI ke pos laporan harian, mendukung gabungan beberapa mutasi dalam satu pos (*multi-allocation*) serta pelepasan parsial (*partial unmatch*) tanpa merusak sisa alokasi lainnya.
-   - Proteksi tautan bukti transfer individual agar tidak tertimpa saat sinkronisasi.
-
-6. **Ruang Transit Bot 3A & IWM + Validasi Tarif Resmi Perda (`transitValidation.js`):**
-   - Penarikan data otomatis dari Bot 3A (Port 5000) dan Bot IWM (Port 5001) dengan *Smart Mapping AI*.
-   - Pengecekan matematis otomatis terhadap tarif Perda DKI Jakarta (Tiket Dewasa/Anak, Rombongan Diskon 25%, Pusat Primata Schmutzer Hari Biasa/Weekend, Taman Satwa Anak, Kendaraan Gol I–III/Motor/Sepeda, dan Wahana) lengkap dengan indikator status validasi Hijau/Merah.
-
-7. **Cetak STSU Multi-Format (`PrintPreviewTab.jsx`):**
-   - **Format Baru Pemasaran (`FormatPemasaranReport.jsx`):** Lembar STSU Dasar Hasil Retribusi 23 nomor pos baku sesuai dokumen standar pemasaran.
-   - **Format Dinas STSU Per Kategori (`FormatDinasStsuReport.jsx` & `stsuTemplates.js`):** Lembar STSU kedinasan A4 per kategori (Foto Satwa, Juru Foto, Retribusi Pedagang, E-Car, Listrik, Kerjasama Pihak Lain, Jasa Giro, Bank Sampah, Paket Wisata Edukasi) dengan kop surat resmi Pemprov DKI Jakarta (**Logo Jaya Raya** transparan di kiri & **Logo TMR** di kanan). Otomatis mengecualikan transaksi tiket gerbang dan pos fasilitas umum yang sudah masuk ke Format Pemasaran.
-   - **Format Standar STSU (DRAFT):** Ringkasan gabungan seluruh pos aktif harian.
-   - **Mode Cetak NCR Dot Matrix A5 (`DraggableElement.jsx`):** Pencetakan ke kertas rangkap 3 *continuous form* dengan posisi elemen yang dapat digeser bebas (*drag-and-drop*).
-
-8. **Pusat Laporan & Ekspor Excel Resmi (`.xls`):**
-   - Menyediakan 6 tabel laporan kedinasan: *Rekapitulasi 31 Hari*, *Rekap STSU Kas Daerah & Form STS*, *Laporan Pengunjung Fisik*, *Laporan E-Ticketing & Gate*, *Pemakaian Tempat & Rekap Promo*, serta *Rekonsiliasi Mitra*.
+Aplikasi web manajemen pendapatan BLUD dan pelaporan **Surat Tanda Setor Uang (STSU)** terintegrasi dengan sinkronisasi *real-time* multi-PC berbasis partisi bulanan (*Monthly Sharding*), cache lokal berkapasitas besar (*IndexedDB Vault*), rekonsiliasi Bank DKI, ruang transit otomasi Bot 3A & IWM bervalidasi tarif Perda DKI Jakarta, dashboard target & realisasi APBD (3 sheet + ekspor XLSX/PDF per sheet), portal pemantauan *Read-Only* khusus Bagian Keuangan, serta keamanan berlapis.
 
 ---
 
-## 📖 Dokumentasi Teknis & Logika Sistem
+## Fitur Utama (`tmr_v20_complete`)
 
-Penjelasan lengkap mengenai arsitektur database, struktur skema JSON, aturan bisnis, daftar kode rekening, rumus validasi tarif, struktur direktori file, dan SOP operator harian tersedia pada dokumen:
+1. **Arsitektur Cepat & Skalabel Multi-Tahun:**
+   - **Firestore Monthly Sharding** (`tmr_report_months/{YYYY-MM}` & `tmr_bank_months/{YYYY-MM}`) + *Delta Sync Engine* + proteksi batas 1 MB cold-storage.
+   - **IndexedDB Vault** (`localDbCache.js`) untuk menampung data multi-tahun tanpa batas 5 MB `localStorage` dan tanpa freeze UI.
+   - **Vite Code-Splitting (`React.lazy` & `manualChunks`):** muat awal super ringan (~219 KB chunk utama).
+   - **Hemat Kuota Vercel:** cache API fasilitas/promo 6 jam tanpa auto-fetch `?date=semua`.
 
-👉 **[DOKUMENTASI_LOGIC_SISTEM.md](./DOKUMENTASI_LOGIC_SISTEM.md)**
+2. **Keamanan Berlapis & Pemisahan Peran (RBAC):**
+   - **HTTP Security Headers** (`vercel.json`), **Anti Brute-Force Login** (kunci bertingkat 60 dtk / 5 mnt / 15 mnt), **Auto-Logout Idle 30 Menit**, pembersihan total cache `localStorage` + `IndexedDB` saat Logout, anti-XSS preview bukti transfer, serta aturan ketat [firestore.rules](./firestore.rules) (`allow delete: if false`).
+   - **Portal Khusus Bagian Keuangan (`usertmr@ragunanzoo.com`):** Akses *100% Read-Only* langsung ke **1. Master Rekapitulasi Harian** dan **2. Realisasi Pendapatan (3 Sheet)** lengkap dengan download Excel, XLSX, & PDF.
+
+3. **Dashboard Target Pendapatan & Realisasi 3 Sheet (Siap 2027):**
+   - **Target Pendapatan (`TargetManager.jsx`):** Dashboard capaian eksekutif vs APBD (`Rp 103.230.000.000`), grafik tren bulanan/kumulatif, *Smart Breakdown (AI)* 44 pos, serta fitur **Kunci / Buka Kunci Target (APBD & APBD-P)**.
+   - **Laporan Realisasi Pendapatan (3 Sheet):** Sheet 1 (`TH`), Sheet 2 (`Rincian vs Rencana`, Volume bilangan bulat), dan Sheet 3 (`Ringkasan APBD`). Tahun 2026 mengunci Jan–30 Nov sesuai data resmi & Des 100% live; tahun 2027+ 100% live. Masing-masing dari 3 laporan dapat diunduh langsung dalam format **PDF** maupun **XLSX asli**.
+
+4. **Operasional Harian STSU, Cek Rekon Bank & Tutup Buku:**
+   - Input STSU Utama (SU) & Lain-lain (SU/L) dengan *Auto-Split / Auto-Merge*, panel floating **Cek Rekon Bank** (default tertutup/*collapsed* per kategori, baru expand saat diklik), aturan **Susulan Lintas Bulan** ramah tutup buku, serta **Jadwal Pejabat Plh. Dinamis**.
+   - **Rekon Bank DKI:** Tanpa pemotongan 2.000 baris + pagination tampilan List, multi-alokasi, pelepasan parsial, & edit tanggal transfer admin.
+   - **Ruang Transit Bot 3A & IWM:** Mode timpa per-kategori + validasi tarif Perda DKI Jakarta.
+
+5. **Cetak Dokumen Resmi Multi-Format:**
+   - *Format Baru Pemasaran (23 Pos Baku)*, *Format Dinas STSU Per Kategori (9 Template Berkop Jaya Raya & TMR)*, *Format STSU & Bukti Rekonsiliasi Per Channel (2 Lembar)*, dan *Mode Cetak NCR Dot Matrix A5*.
+
+6. **Pusat Cadangan Lengkap (v20 + Checksum) & Backup Web App Lokal:**
+   - Cadangan `.json` penuh (seluruh STSU, mutasi bank, Plh., target & kunci APBD/APBD-P, tutup buku, & cache) dengan verifikasi **`integrityChecksum`**.
+   - Skrip 1-klik Windows: **`JALANKAN_LOKAL.bat`** (menjalankan web app lokal di `http://localhost:4173` bila Vercel gangguan) dan **`BACKUP_WEBAPP_LOKAL.bat`** (mengemas arsip `.zip` siap simpan ke harddisk eksternal/Google Drive).
 
 ---
 
-## 🚀 Menjalankan & Mem-backup Aplikasi Secara Lokal
+## Dokumentasi Lengkap
+- **[DOKUMENTASI_LOGIC_SISTEM.md](./DOKUMENTASI_LOGIC_SISTEM.md)** — Arsitektur teknis, logika bisnis, skema database, struktur file, dan SOP operasional + transisi 2027.
+- **[SECURITY_GUIDE.md](./SECURITY_GUIDE.md)** — Panduan pengamanan aplikasi, Firebase Console, Google Cloud API Key, dan GitHub.
+- **[firestore.rules](./firestore.rules)** — Aturan keamanan Firestore siap *Publish*.
 
-### Prasyarat
-- **Node.js** (v18 atau lebih baru)
-- **Git** (opsional, untuk sinkronisasi repositori)
+---
 
-### Langkah Menjalankan di Komputer Lokal
-```bash
-# 1. Masuk ke folder proyek
-cd sistem-rekap-tmr
-
-# 2. Pasang seluruh dependensi lokal
-npm install
-
-# 3. Jalankan server lokal (Development Mode)
-npm run dev
-
-# 4. Atau bangun versi produksi (Build) dan jalankan secara lokal
-npm run build
-npm run preview
-```
-
-Buka browser pada alamat yang ditampilkan di terminal (umumnya `http://localhost:5173` atau `http://localhost:4173`).
+## Menjalankan & Mem-backup Secara Lokal (Windows)
+- **Cara Tercepat (1 Klik):**
+  - Klik ganda **`JALANKAN_LOKAL.bat`** untuk menjalankan aplikasi secara lokal (`http://localhost:4173`, bisa diakses via LAN kantor).
+  - Klik ganda **`BACKUP_WEBAPP_LOKAL.bat`** untuk membuat file arsip `.zip` di folder `backup_lokal_webapp/`.
+- **Via Terminal (Node.js v18+):**
+  ```bash
+  npm install
+  npm run dev      # Mode pengembangan
+  npm run build    # Bangun paket produksi teroptimasi (dist/)
+  npm run preview  # Jalankan hasil build lokal
+  ```
