@@ -179,12 +179,30 @@ export const getActiveItemKey = (catId, itemId, isSus, validDate, itemDate, item
 };
 
 /**
+ * Urutan prioritas sumber channel di tooltip hover rekapitulasi Excel:
+ * 1. Old Gate  2. Online  3. TVM  4. New Gate  5. Sumber lainnya (urutan asli)
+ */
+const getTooltipSourceRank = (sourceName = '') => {
+  const s = String(sourceName).toLowerCase();
+  if (/old\s*gate/.test(s)) return 0;
+  if (/\bonline\b/.test(s)) return 1;
+  if (/\btvm\b|vinding\s*machine|vending\s*machine/.test(s)) return 2;
+  if (/new\s*gate/.test(s)) return 3;
+  return 99;
+};
+
+/**
  * Tooltip hover rincian sumber dana di pratinjau rekapitulasi Excel
  */
 export const formatDetailsTooltip = (total, detailsObj = {}) => {
   if (total === 0) return "Tidak ada transaksi";
   let str = `Total Digabungkan: Rp ${formatRp(total)}\n\nRincian Sumber:\n`;
-  Object.entries(detailsObj).forEach(([source, amount]) => {
+  const sortedEntries = Object.entries(detailsObj)
+    .map((entry, idx) => ({ entry, idx, rank: getTooltipSourceRank(entry[0]) }))
+    .sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.idx - b.idx))
+    .map((item) => item.entry);
+
+  sortedEntries.forEach(([source, amount]) => {
     str += `▸ ${source}: Rp ${formatRp(amount)}\n`;
   });
   return str.trim();
