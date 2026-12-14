@@ -149,7 +149,8 @@ export default function RekapExcelTab({
   realisasiTargetLocks = {},
   onSaveRealisasiTargets,
   onUpdateRealisasiTargetLock,
-  handleUpdateRekonRow
+  handleUpdateRekonRow,
+  financeViewerMode = false
 }) {
   const safeReportMonth = (excelReportMonth && typeof excelReportMonth === 'string' && excelReportMonth.includes('-'))
     ? excelReportMonth.trim()
@@ -1422,8 +1423,81 @@ export default function RekapExcelTab({
 
   if (dashboardTab && dashboardTab !== 'rekap') return null;
 
+  // Pada mode khusus Bagian Keuangan (Read-Only), pastikan hanya 2 laporan yang dapat dibuka
+  const effectiveSelectedReport = financeViewerMode
+    ? (selectedReportType === 'realisasi_pendapatan' ? 'realisasi_pendapatan' : 'rekapitulasi')
+    : selectedReportType;
+
+  useEffect(() => {
+    if (financeViewerMode && selectedReportType !== 'rekapitulasi' && selectedReportType !== 'realisasi_pendapatan') {
+      setSelectedReportType('rekapitulasi');
+    }
+  }, [financeViewerMode, selectedReportType, setSelectedReportType]);
+
   return (
     <div className="mt-2">
+      {financeViewerMode ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+          <button
+            type="button"
+            onClick={() => setSelectedReportType('rekapitulasi')}
+            className={`p-4 rounded-2xl border text-left transition-all flex items-center justify-between gap-3 shadow-xs ${
+              effectiveSelectedReport === 'rekapitulasi'
+                ? 'bg-gradient-to-r from-blue-700 to-indigo-700 border-blue-700 text-white shadow-md'
+                : 'bg-white border-gray-200 text-gray-800 hover:border-blue-400 hover:bg-blue-50/40'
+            }`}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 font-black text-base ${
+                  effectiveSelectedReport === 'rekapitulasi'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-blue-50 text-blue-700'
+                }`}
+              >
+                1
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-black tracking-tight">Master Rekapitulasi Harian</div>
+                <div className={`text-[11px] truncate ${effectiveSelectedReport === 'rekapitulasi' ? 'text-blue-100' : 'text-gray-500'}`}>
+                  Format INPUT 2026.xls • Rincian Harian (1–31) &amp; Mingguan • Download Excel
+                </div>
+              </div>
+            </div>
+            <FileSpreadsheet size={20} className={effectiveSelectedReport === 'rekapitulasi' ? 'text-white/90 shrink-0' : 'text-gray-400 shrink-0'} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSelectedReportType('realisasi_pendapatan')}
+            className={`p-4 rounded-2xl border text-left transition-all flex items-center justify-between gap-3 shadow-xs ${
+              effectiveSelectedReport === 'realisasi_pendapatan'
+                ? 'bg-gradient-to-r from-emerald-600 to-teal-700 border-emerald-600 text-white shadow-md'
+                : 'bg-white border-gray-200 text-gray-800 hover:border-emerald-400 hover:bg-emerald-50/40'
+            }`}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 font-black text-base ${
+                  effectiveSelectedReport === 'realisasi_pendapatan'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-emerald-50 text-emerald-700'
+                }`}
+              >
+                2
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-black tracking-tight">Realisasi Pendapatan (3 Sheet)</div>
+                <div className={`text-[11px] truncate ${effectiveSelectedReport === 'realisasi_pendapatan' ? 'text-emerald-100' : 'text-gray-500'}`}>
+                  TH Bulanan, Rincian vs Rencana, Ringkasan APBD • Download PDF &amp; XLSX
+                </div>
+              </div>
+            </div>
+            <FileSpreadsheet size={20} className={effectiveSelectedReport === 'realisasi_pendapatan' ? 'text-white/90 shrink-0' : 'text-gray-400 shrink-0'} />
+          </button>
+        </div>
+      ) : (
+        <>
       {/* 1. BARIS KATEGORI UTAMA (5 KATEGORI LAPORAN RAGUNAN) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 mb-4">
         {REPORT_CATEGORIES.map((cat) => {
@@ -1560,6 +1634,8 @@ export default function RekapExcelTab({
           );
         })()}
       </div>
+        </>
+      )}
 
       {/* 3. CARD UTAMA LAPORAN */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden flex flex-col">
@@ -1598,15 +1674,17 @@ export default function RekapExcelTab({
               />
             </div>
 
-            {/* Tombol Rekon Pelimpahan Bank (1 & 2) */}
-            <button
-              type="button"
-              onClick={() => setShowPelimpahanModal(true)}
-              className="bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 active:scale-98 text-white px-3.5 py-2 rounded-xl font-bold shadow-md transition-all flex items-center justify-center gap-2 text-xs w-full sm:w-auto shrink-0 border border-emerald-400"
-              title="Buka Fitur Pelimpahan ke Pihak Bank (Rekon 1 & 2)"
-            >
-              <Send size={15} /> 📤 Rekon Pelimpahan Bank
-            </button>
+            {/* Tombol Rekon Pelimpahan Bank (1 & 2) — disembunyikan pada mode Read-Only Bagian Keuangan */}
+            {!financeViewerMode && (
+              <button
+                type="button"
+                onClick={() => setShowPelimpahanModal(true)}
+                className="bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 active:scale-98 text-white px-3.5 py-2 rounded-xl font-bold shadow-md transition-all flex items-center justify-center gap-2 text-xs w-full sm:w-auto shrink-0 border border-emerald-400"
+                title="Buka Fitur Pelimpahan ke Pihak Bank (Rekon 1 & 2)"
+              >
+                <Send size={15} /> 📤 Rekon Pelimpahan Bank
+              </button>
+            )}
 
             {/* Tombol Download Excel */}
             <button
@@ -1622,7 +1700,7 @@ export default function RekapExcelTab({
         <div className="p-0 overflow-x-auto">
           {(() => {
             // A. Laporan Rekapitulasi Master (mengikuti urutan resmi sheet bulanan INPUT 2026.xls)
-            if (selectedReportType === 'realisasi_pendapatan') {
+            if (effectiveSelectedReport === 'realisasi_pendapatan') {
               return (
                 <RealisasiPendapatanReport
                   reportData={activeReportData}
@@ -1635,14 +1713,15 @@ export default function RekapExcelTab({
                   signatures={effectiveSignatures}
                   customTargets={realisasiTargets}
                   targetLocks={realisasiTargetLocks}
-                  onSaveRealisasiTargets={onSaveRealisasiTargets}
-                  onUpdateRealisasiTargetLock={onUpdateRealisasiTargetLock}
+                  onSaveRealisasiTargets={financeViewerMode ? undefined : onSaveRealisasiTargets}
+                  onUpdateRealisasiTargetLock={financeViewerMode ? undefined : onUpdateRealisasiTargetLock}
                   onDownloadExcel={handleUniversalDownload}
+                  readOnly={financeViewerMode}
                 />
               );
             }
 
-            if (selectedReportType === 'rekapitulasi') {
+            if (effectiveSelectedReport === 'rekapitulasi') {
               const {
                 columnStructure,
                 retribusiRows,

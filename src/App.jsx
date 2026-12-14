@@ -8,6 +8,7 @@ const TargetManager = lazy(() => import('./TargetManager'));
 const TransitModal = lazy(() => import('./components/transit/TransitModal'));
 const PrintPreviewTab = lazy(() => import('./components/print/PrintPreviewTab'));
 const RekapExcelTab = lazy(() => import('./components/dashboard/RekapExcelTab'));
+const FinanceDashboardView = lazy(() => import('./components/dashboard/FinanceDashboardView'));
 const MasterSettingsTab = lazy(() => import('./components/settings/MasterSettingsTab'));
 const KalenderTab = lazy(() => import('./components/calendar/KalenderTab'));
 import { smartMappingAI, fetchBot3aData, fetchBotIwmData } from './services/transitBotService';
@@ -52,6 +53,7 @@ import {
   cloneReportDates
 } from './utils/securityHelper';
 import { idbGet, idbSet } from './utils/localDbCache';
+import { isFinanceViewerUser } from './utils/roleHelper';
 
 // ==========================================
 // 🔴 FUNGSI PEMANGGILAN API GEMINI (LLM) 
@@ -864,6 +866,7 @@ export default function App() {
   const [selectedNcrGroup, setSelectedNcrGroup] = useState(null);
 
   const [user, setUser] = useState(null);
+  const isFinanceViewer = useMemo(() => isFinanceViewerUser(user), [user]);
   const [authReady, setAuthReady] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -1388,9 +1391,10 @@ export default function App() {
   // Dilengkapi proteksi ukuran < 750 KB agar tidak pernah mentok batas keras 1 MB Firestore saat data multi-tahun.
   // Sumber kebenaran utama tetap partisi bulanan (tmr_report_months/{YYYY-MM} & tmr_bank_months/{YYYY-MM}).
   const scheduleMasterColdBackup = (delayMs = 60000) => {
+    if (isFinanceViewerUser(user)) return;
     if (masterBackupTimerRef.current) clearTimeout(masterBackupTimerRef.current);
     masterBackupTimerRef.current = setTimeout(() => {
-      if (!user || !db || isSavingRef.current) return;
+      if (!user || !db || isSavingRef.current || isFinanceViewerUser(user)) return;
       const allBankRows = Array.isArray(stateRef.current.bankRows) ? stateRef.current.bankRows : [];
       const payload = sanitizeForFirestore({
         signatures: stateRef.current.signatures,
@@ -1419,6 +1423,8 @@ export default function App() {
   // 🔴 METODE PENYIMPANAN TERPUSAT KE FIREBASE (CRUD REAL-TIME SINGLE SOURCE OF TRUTH)
   // ==============================================================
   const saveState = async (updates = {}, options = { immediate: false, showToastMessage: null }) => {
+    // Akun Bagian Keuangan (Read-Only) dilarang menulis atau mengubah data apa pun
+    if (isFinanceViewerUser(user)) return;
     const current = stateRef.current;
     const nextReports = updates.allReports !== undefined ? updates.allReports : current.allReports;
     const nextBankRows = updates.bankRows !== undefined ? updates.bankRows : current.bankRows;
@@ -2187,8 +2193,8 @@ export default function App() {
           closedMonths: loadedClosedMonths
         });
 
-        // 5. AUTO-MIGRATION: Jika partisi bulanan di Firestore belum ada, simpan partisi awal sekarang
-        if (!hasBankShards || !hasReportShards) {
+        // 5. AUTO-MIGRATION: Jika partisi bulanan di Firestore belum ada, simpan partisi awal sekarang (Hanya untuk Admin)
+        if (!isFinanceViewerUser(user) && (!hasBankShards || !hasReportShards)) {
           console.log("Seeding initial monthly shards to Firestore...");
           const seedPromises = [];
           const nowIso = new Date().toISOString();
@@ -2230,7 +2236,7 @@ export default function App() {
           dirtyReportMonthsRef.current = {};
           safeSetLocalStorage('tmr_v19_dirtyReportMonths', {});
           console.log(`Auto-migration complete! Sharded ${Object.keys(bankPartitions).length} bank months and ${Object.keys(repPartitions).length} report months.`);
-        } else if (wasReconciled || Object.keys(dirtyReportMonthsRef.current || {}).length > 0) {
+        } else if (!isFinanceViewerUser(user) && (wasReconciled || Object.keys(dirtyReportMonthsRef.current || {}).length > 0)) {
           // Simpan partisi yang baru saja dipulihkan oleh auto-heal atau dari antrean offline ke Firestore
           const healPromises = [];
           const nowIso = new Date().toISOString();
@@ -2524,7 +2530,7 @@ export default function App() {
         closedMonths: loadedClosedMonths
       });
 
-      if (cloudMod || hasUnsyncedLocal) {
+      if (!isFinanceViewerUser(user) && (cloudMod || hasUnsyncedLocal)) {
         const healPromises = [];
         const nowIso = new Date().toISOString();
         const syncedDirty = { ...(dirtyReportMonthsRef.current || {}) };
@@ -3948,6 +3954,61 @@ export default function App() {
             <RefreshCw size={13} className="animate-spin" /> Sinkronisasi Database Pusat
           </div>
         </div>
+      </div>
+    );
+  }
+
+  // Portal Eksklusif Read-Only untuk Bagian Keuangan (usertmr@ragunanzoo.com)
+  if (isFinanceViewer) {
+    return (
+      <div className="min-h-screen bg-slate-100 text-gray-800 font-sans">
+        {saveToast.show && (
+          <div className="fixed top-20 right-4 sm:right-10 z-[9999] bg-green-600 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 animate-in fade-in slide-in-from-top-5 duration-300">
+            <CheckCircle size={20} /> <div className="font-bold text-sm">{safeString(saveToast.message)}</div>
+          </div>
+        )}
+        <ActionModals
+          confirmDialog={confirmDialog}
+          setConfirmDialog={setConfirmDialog}
+          editNoteModal={editNoteModal}
+          setEditNoteModal={setEditNoteModal}
+          isGeneratingUraian={false}
+          setIsGeneratingUraian={() => {}}
+          callGeminiAPI={() => {}}
+          saveEditedNote={() => {}}
+          resetDialog={{ isOpen: false, password: '', error: '', isVerifying: false }}
+          setResetDialog={() => {}}
+          handleConfirmReset={() => {}}
+          activeType="utama"
+        />
+        <Suspense
+          fallback={
+            <div className="min-h-screen flex items-center justify-center p-8 text-sm font-bold text-gray-500 gap-2">
+              <RefreshCw size={18} className="animate-spin text-emerald-600" /> Memuat Dashboard Bagian Keuangan...
+            </div>
+          }
+        >
+          <FinanceDashboardView
+            user={user}
+            syncStatus={syncStatus}
+            onRefreshCloud={handleRefreshFromCloud}
+            onLogout={handleLogout}
+            excelReportMonth={excelReportMonth}
+            setExcelReportMonth={setExcelReportMonth}
+            selectedReportType={selectedReportType}
+            setSelectedReportType={setSelectedReportType}
+            reportCategories={reportCategories}
+            allReports={allReports}
+            categories={categories}
+            bankRows={bankRows}
+            rekonOfficerName={rekonOfficerName}
+            currentReport={currentReport}
+            signatures={signatures}
+            closedMonths={closedMonths}
+            realisasiTargets={targets?._realisasiByYear || {}}
+            realisasiTargetLocks={targets?._realisasiLockByYear || {}}
+          />
+        </Suspense>
       </div>
     );
   }

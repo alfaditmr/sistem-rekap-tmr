@@ -24,28 +24,36 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider == 'password';
     }
 
-    // OPSIONAL — Sangat disarankan mengaktifkan whitelist email resmi TMR:
-    // Ganti baris "return isSignedInWithEmail();" dengan daftar email Anda, contoh:
-    //   return isSignedInWithEmail() && request.auth.token.email in [
-    //     'admin@tmr.com',
-    //     'bendahara@tmr.com'
-    //   ];
-    function isAuthorizedTmrUser() {
-      return isSignedInWithEmail();
+    // Akun khusus Bagian Keuangan — HANYA BACA (Read-Only), dilarang mengubah/menulis data
+    function isFinanceViewerEmail() {
+      return isSignedInWithEmail()
+        && request.auth.token.email in [
+          'usertmr@ragunanzoo.com'
+        ];
+    }
+
+    // Akun Admin / Seksi Pelayanan — Baca & Tulis penuh (non-delete)
+    // OPSIONAL: tambahkan whitelist email admin resmi TMR di sini bila diperlukan.
+    function isAuthorizedAdminUser() {
+      return isSignedInWithEmail() && !isFinanceViewerEmail();
+    }
+
+    function isAuthorizedReader() {
+      return isAuthorizedAdminUser() || isFinanceViewerEmail();
     }
 
     // 1. Konfigurasi Master (tanda tangan, kategori, target APBD, kunci target, tutup buku, backup)
     match /tmr_data/{docId} {
-      allow read: if isAuthorizedTmrUser();
-      allow create, update: if isAuthorizedTmrUser()
+      allow read: if isAuthorizedReader();
+      allow create, update: if isAuthorizedAdminUser()
         && request.resource.data is map;
       allow delete: if false;
     }
 
     // 2. Partisi Laporan STSU Bulanan (format YYYY-MM)
     match /tmr_report_months/{monthId} {
-      allow read: if isAuthorizedTmrUser();
-      allow create, update: if isAuthorizedTmrUser()
+      allow read: if isAuthorizedReader();
+      allow create, update: if isAuthorizedAdminUser()
         && monthId.matches('^[0-9]{4}-[0-9]{2}$|^unknown$')
         && request.resource.data is map;
       allow delete: if false;
@@ -53,8 +61,8 @@ service cloud.firestore {
 
     // 3. Partisi Mutasi Rekon Bank Bulanan (format YYYY-MM)
     match /tmr_bank_months/{monthId} {
-      allow read: if isAuthorizedTmrUser();
-      allow create, update: if isAuthorizedTmrUser()
+      allow read: if isAuthorizedReader();
+      allow create, update: if isAuthorizedAdminUser()
         && monthId.matches('^[0-9]{4}-[0-9]{2}$|^unknown$')
         && request.resource.data is map;
       allow delete: if false;

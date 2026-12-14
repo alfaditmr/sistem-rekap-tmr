@@ -58,7 +58,8 @@ export default function RealisasiPendapatanReport({
   targetLocks = {},
   onSaveRealisasiTargets,
   onUpdateRealisasiTargetLock,
-  onDownloadExcel
+  onDownloadExcel,
+  readOnly = false
 }) {
   const [activeSheet, setActiveSheet] = useState('sheet1'); // 'sheet1' | 'sheet2' | 'sheet3'
   const [showMonthlyCols, setShowMonthlyCols] = useState(false);
@@ -253,18 +254,25 @@ export default function RealisasiPendapatanReport({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={openTargetEditor}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold border flex items-center gap-1.5 transition-colors ${
-              isTargetLocked
-                ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
-                : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300'
-            }`}
-          >
-            {isTargetLocked ? <Lock size={14} /> : <Edit3 size={14} />}
-            {isTargetLocked ? `Target ${currentYearLock.revisionType} ${year} (Terkunci)` : `Atur Rencana / ${currentYearLock.revisionType} ${year}`}
-          </button>
+          {!readOnly ? (
+            <button
+              type="button"
+              onClick={openTargetEditor}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold border flex items-center gap-1.5 transition-colors ${
+                isTargetLocked
+                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
+                  : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300'
+              }`}
+            >
+              {isTargetLocked ? <Lock size={14} /> : <Edit3 size={14} />}
+              {isTargetLocked ? `Target ${currentYearLock.revisionType} ${year} (Terkunci)` : `Atur Rencana / ${currentYearLock.revisionType} ${year}`}
+            </button>
+          ) : (
+            <span className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 flex items-center gap-1.5">
+              <Lock size={13} className="text-slate-500" />
+              Target {currentYearLock.revisionType} {year} • Mode Pantau
+            </span>
+          )}
           <button
             type="button"
             onClick={() => onDownloadExcel && onDownloadExcel()}
@@ -862,7 +870,7 @@ export default function RealisasiPendapatanReport({
       </div>
 
       {/* MODAL EDITOR TARGET / RENCANA APBD PER TAHUN */}
-      {showTargetEditor && (
+      {!readOnly && showTargetEditor && (
         <div className="fixed inset-0 z-[9998] bg-black/50 flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveTargets}
