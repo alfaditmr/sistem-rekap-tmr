@@ -56,7 +56,8 @@ export default function FloatingBankStatusPanel({
   });
 
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'unconnected' | 'connected'
-  const [collapsedCats, setCollapsedCats] = useState({});
+  // Default seluruh kategori SU tertutup (collapsed); baru ter-expand saat diklik
+  const [expandedCats, setExpandedCats] = useState({});
 
   const togglePosition = () => {
     const next = position === 'left' ? 'right' : 'left';
@@ -75,7 +76,7 @@ export default function FloatingBankStatusPanel({
   };
 
   useEffect(() => {
-    setCollapsedCats({});
+    setExpandedCats({});
   }, [reportDate]);
 
   const daySummary = useMemo(
@@ -342,7 +343,7 @@ export default function FloatingBankStatusPanel({
                 ) : (
                   <div className="divide-y divide-emerald-100 bg-white">
                     {groupedSu.map((grp) => {
-                      const isCollapsed = !!collapsedCats[grp.groupKey];
+                      const isExpanded = !!expandedCats[grp.groupKey];
                       const grpUnconnected = grp.items.filter((x) => x.status === 'unconnected').length;
                       const grpNonBank = grp.items.filter((x) => !x.hasBank).length;
 
@@ -352,12 +353,12 @@ export default function FloatingBankStatusPanel({
                             <button
                               type="button"
                               onClick={() =>
-                                setCollapsedCats((prev) => ({ ...prev, [grp.groupKey]: !prev[grp.groupKey] }))
+                                setExpandedCats((prev) => ({ ...prev, [grp.groupKey]: !prev[grp.groupKey] }))
                               }
                               className="flex items-center gap-1 text-left font-bold text-[11px] text-gray-800 min-w-0 hover:text-emerald-700"
                               title={safeString(grp.catName)}
                             >
-                              {isCollapsed ? <ChevronRight size={12} className="shrink-0" /> : <ChevronDown size={12} className="shrink-0" />}
+                              {isExpanded ? <ChevronDown size={12} className="shrink-0" /> : <ChevronRight size={12} className="shrink-0" />}
                               <span className="truncate capitalize">{safeString(grp.catName)}</span>
                               {grp.isSusulan && (
                                 <span className="text-[9px] bg-amber-100 text-amber-800 px-1 rounded shrink-0">
@@ -391,7 +392,7 @@ export default function FloatingBankStatusPanel({
                             </button>
                           )}
 
-                          {!isCollapsed && (
+                          {isExpanded && (
                             <div className="mt-1.5 space-y-1.5 pl-1">
                               {grp.items.map((entry) => (
                                 <div
