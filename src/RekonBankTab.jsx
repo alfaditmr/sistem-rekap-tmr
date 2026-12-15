@@ -1392,8 +1392,12 @@ export default function RekonBankTab({
                 let h = 0; for(let j=0; j<item.itemNote.length; j++){ h=((h<<5)-h)+item.itemNote.charCodeAt(j); h=h&h; }
                 itemKey += `_note_${Math.abs(h)}`;
               }
-              if (!proofUrl) {
-                const pu = item.proofUrl || targetDayDoc.formData?.[itemKey + '_buktiUrl'];
+              const myAlloc = Array.isArray(item.bankAllocations)
+                ? item.bankAllocations.find(ba => row.id && ba.bankRowId === row.id)
+                : null;
+              const hasMultiAllocs = (Array.isArray(item.bankAllocations) && item.bankAllocations.length > 1) || Boolean(item.hadMultipleAllocations);
+              if (!proofUrl && !row.manualProofCleared) {
+                const pu = myAlloc?.proofUrl || (!hasMultiAllocs && (!myAlloc || myAlloc.proofUrl === undefined) ? (item.proofUrl || targetDayDoc.formData?.[itemKey + '_buktiUrl']) : '');
                 if (pu) proofUrl = pu;
               }
               const itemCat = categories.find(c => c.id === item.catId) || foundCat;
@@ -1437,8 +1441,9 @@ export default function RekonBankTab({
                       itemKey += `_note_${Math.abs(h)}`;
                     }
                     const myAlloc = Array.isArray(item.bankAllocations) ? item.bankAllocations.find(ba => (row.id && ba.bankRowId === row.id)) : null;
-                    if (!proofUrl) {
-                      const pu = myAlloc?.proofUrl || item.proofUrl || td.formData?.[itemKey + '_buktiUrl'];
+                    const hasMultiAllocs = (Array.isArray(item.bankAllocations) && item.bankAllocations.length > 1) || Boolean(item.hadMultipleAllocations);
+                    if (!proofUrl && !row.manualProofCleared) {
+                      const pu = myAlloc?.proofUrl || (!hasMultiAllocs && (!myAlloc || myAlloc.proofUrl === undefined) ? (item.proofUrl || td.formData?.[itemKey + '_buktiUrl']) : '');
                       if (pu) proofUrl = pu;
                     }
                     const itemCat = categories.find(c => c.id === item.catId) || foundCat;
@@ -1493,7 +1498,7 @@ export default function RekonBankTab({
           (row.id && (item.bankMatchRowId === row.id || item.originBankRowId === row.id || (Array.isArray(item.bankMatchRowIds) && item.bankMatchRowIds.includes(row.id)))) ||
           (Array.isArray(item.bankAllocations) && item.bankAllocations.some(ba =>
             (row.id && ba.bankRowId === row.id) ||
-            (ba.bankDate && row.date && ba.bankDate === row.date && Number(ba.amount) === rowAmt && rowAmt > 0)
+            ((!ba.bankRowId || ba.bankRowId === 'prior_0') && ba.bankDate && row.date && ba.bankDate === row.date && Number(ba.amount) === rowAmt && rowAmt > 0)
           )) ||
           (row.date && (item.bankMatchDate === row.date || item.originBankDate === row.date) && Number(item.originBankAllocAmount || 0) > 0 && Number(item.originBankAllocAmount) === rowAmt) ||
           (Array.isArray(row.inputBaruAllocations) && row.inputBaruAllocations.some(alloc =>
@@ -1513,12 +1518,20 @@ export default function RekonBankTab({
           if (item.itemNote) {
             name = `${name} (${item.itemNote})`;
           }
-          const myAlloc = Array.isArray(item.bankAllocations) ? item.bankAllocations.find(ba =>
-            (row.id && ba.bankRowId === row.id) ||
-            (ba.bankDate && row.date && ba.bankDate === row.date && Number(ba.amount) === rowAmt)
-          ) : null;
-          const hasMultiAllocs = Array.isArray(item.bankAllocations) && item.bankAllocations.length > 1;
-          const proofUrl = row.proofUrl || row.linkedTo?.proofUrl || myAlloc?.proofUrl || (!hasMultiAllocs ? (item.proofUrl || typeData.formData?.[`${item.catId}_${item.itemId || item.id}_buktiUrl`]) : '') || '';
+          const myAlloc = Array.isArray(item.bankAllocations)
+            ? (
+                item.bankAllocations.find(ba => row.id && ba.bankRowId === row.id) ||
+                item.bankAllocations.find(ba => (!ba.bankRowId || ba.bankRowId === 'prior_0') && ba.bankDate && row.date && ba.bankDate === row.date && Number(ba.amount) === rowAmt) ||
+                null
+              )
+            : null;
+          const hasMultiAllocs = (Array.isArray(item.bankAllocations) && item.bankAllocations.length > 1) || Boolean(item.hadMultipleAllocations);
+          const fallbackItemProof = (!hasMultiAllocs && (!myAlloc || myAlloc.proofUrl === undefined))
+            ? (item.proofUrl || typeData.formData?.[`${item.catId}_${item.itemId || item.id}_buktiUrl`] || '')
+            : '';
+          const proofUrl = row.manualProofCleared
+            ? (row.proofUrl || '')
+            : (row.proofUrl || row.linkedTo?.proofUrl || myAlloc?.proofUrl || fallbackItemProof || '');
           const targetDate = item.validDate || item.itemDate || ymd;
 
           let itemPos = '';
@@ -1661,7 +1674,10 @@ export default function RekonBankTab({
             : null;
           // PENTING: Prioritas Utama adalah bukti mutasi baris ini (row.proofUrl atau row.linkedTo.proofUrl)
           // agar jika data API kosong/dibersihkan atau ada transaksi lain, bukti mutasi ini TETAP MENETAP & TIDAK BERUBAH!
-          const activeProof = row.proofUrl || row.linkedTo?.proofUrl || detail.proofUrl || apiItem?.buktiTransferUrl || apiItem?.buktiTransferDocUrl || apiItem?.pksDriveUrl || (row.transferProof && (row.transferProof.startsWith('http') || row.transferProof.startsWith('data:')) ? row.transferProof : '');
+          // Jika admin secara eksplisit mengosongkan link bukti (manualProofCleared), jangan tarik ulang dari fallback API.
+          const activeProof = row.manualProofCleared
+            ? (row.proofUrl || '')
+            : (row.proofUrl || row.linkedTo?.proofUrl || detail.proofUrl || apiItem?.buktiTransferUrl || apiItem?.buktiTransferDocUrl || apiItem?.pksDriveUrl || (row.transferProof && (row.transferProof.startsWith('http') || row.transferProof.startsWith('data:')) ? row.transferProof : ''));
           return (
             <div key={idx} className="flex flex-col gap-1">
               <span className="font-bold text-indigo-900 leading-snug">
@@ -1745,7 +1761,7 @@ export default function RekonBankTab({
             <>
               {renderMatchedBadge(row)}
               <button 
-                onClick={() => setEditModal({isOpen: true, row, proof: row.transferProof || '', proofUrl: row.proofUrl || ''})} 
+                onClick={() => setEditModal({isOpen: true, row, proof: row.transferProof || '', proofUrl: row.proofUrl || row.linkedTo?.proofUrl || ''})} 
                 className={`border shadow-2xs px-2.5 py-2 rounded-lg flex items-center justify-center transition-colors self-start ${
                   isRowLocked 
                     ? 'text-indigo-600 bg-indigo-50 border-indigo-200 hover:bg-indigo-100' 
@@ -3132,13 +3148,24 @@ export default function RekonBankTab({
                     placeholder="https://drive.google.com/... atau https://..."
                   />
                   {editModal.proofUrl && (
-                    <button 
-                      type="button" 
-                      onClick={(e) => handleViewProof(e, editModal.proofUrl)} 
-                      className="mt-1.5 text-xs text-blue-600 hover:text-blue-800 font-bold flex items-center gap-1"
-                    >
-                      <LinkIcon size={12}/> Uji Buka Link Bukti
-                    </button>
+                    <div className="mt-1.5 flex items-center gap-3">
+                      <button 
+                        type="button" 
+                        onClick={(e) => handleViewProof(e, editModal.proofUrl)} 
+                        className="text-xs text-blue-600 hover:text-blue-800 font-bold flex items-center gap-1"
+                      >
+                        <LinkIcon size={12}/> Uji Buka Link Bukti
+                      </button>
+                      {!isModalRowLocked && (
+                        <button
+                          type="button"
+                          onClick={() => setEditModal(prev => ({ ...prev, proofUrl: '' }))}
+                          className="text-xs text-red-600 hover:text-red-800 font-bold flex items-center gap-1"
+                        >
+                          <Trash2 size={12}/> Hapus Link Bukti
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -3181,7 +3208,10 @@ export default function RekonBankTab({
                 </button>
                 {!isModalRowLocked && (
                   <button onClick={() => {
-                    if (onUpdateBankRow) onUpdateBankRow(editModal.row.id, { transferProof: editModal.proof, proofUrl: editModal.proofUrl || '' });
+                    const prevUrl = editModal.row?.proofUrl || editModal.row?.linkedTo?.proofUrl || '';
+                    const cleanNextUrl = String(editModal.proofUrl || '').trim();
+                    const clearProof = Boolean(prevUrl && !cleanNextUrl);
+                    if (onUpdateBankRow) onUpdateBankRow(editModal.row.id, { transferProof: editModal.proof, proofUrl: cleanNextUrl, clearProof });
                     setEditModal({isOpen:false, row:null, proof:'', proofUrl:''});
                   }} className="px-5 py-2 font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl text-sm transition-colors shadow-sm">Simpan Keterangan</button>
                 )}

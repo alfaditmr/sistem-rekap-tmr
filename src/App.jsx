@@ -98,10 +98,17 @@ export const ensureBankRowIds = (rows) => {
 // Membersihkan item dashboard yang dibuat dari Input Baru jika mutasi bank-nya berstatus pending/dibatalkan,
 // atau melepaskan status pasangan jika data asli dashboard mutasinya telah dibatalkan.
 // ==============================================================
-export const reconcileOrphanBankItems = (reports, rows) => {
+export const reconcileOrphanBankItems = (reports, rows, closedMonthsMap = {}) => {
   if (!reports || typeof reports !== 'object') return { cleanReports: reports, modified: false };
   let modified = false;
   const cleanReports = JSON.parse(JSON.stringify(reports));
+
+  const isDateInClosedMonth = (dateVal) => {
+    if (!closedMonthsMap || typeof closedMonthsMap !== 'object' || !dateVal) return false;
+    const ymd = parseYmd(String(dateVal)) || (typeof dateVal === 'string' ? dateVal.slice(0, 10) : '');
+    if (!ymd || ymd.length < 7) return false;
+    return Boolean(closedMonthsMap[ymd.slice(0, 7)]?.closed);
+  };
 
   // ==============================================================
   // 1. AUTO-SPLIT DOKUMEN LAIN-LAIN (MULTI-TRANSAKSI / MULTI-KATEGORI)
@@ -370,10 +377,12 @@ export const reconcileOrphanBankItems = (reports, rows) => {
             const sourceAllocs = extractItemAllocations(sourceItem, docData.formData);
 
             sourceAllocs.forEach(sa => {
-              const alreadyExists = targetItem.bankAllocations.some(ba =>
-                (sa.bankRowId && ba.bankRowId === sa.bankRowId && ba.bankRowId !== "prior_0") ||
-                (sa.bankDate && ba.bankDate === sa.bankDate && Number(ba.amount) === Number(sa.amount))
-              );
+              const alreadyExists = targetItem.bankAllocations.some(ba => {
+                if (sa.bankRowId && ba.bankRowId && ba.bankRowId !== "prior_0" && sa.bankRowId !== "prior_0") {
+                  return ba.bankRowId === sa.bankRowId;
+                }
+                return sa.bankDate && ba.bankDate === sa.bankDate && Number(ba.amount) === Number(sa.amount);
+              });
               if (!alreadyExists) {
                 targetItem.bankAllocations.push(sa);
               }
@@ -629,15 +638,38 @@ export const reconcileOrphanBankItems = (reports, rows) => {
       typeData.activeItems.forEach(item => {
         if (!item) return;
         if (Array.isArray(item.bankAllocations) && item.bankAllocations.length > 0) {
+          const isSharedMultiAlloc = item.bankAllocations.length > 1 || Boolean(item.hadMultipleAllocations);
           item.bankAllocations.forEach(ba => {
             if (ba && (ba.bankRowId || ba.bankDate)) {
+              // PENTING: Setiap alokasi mutasi bank wajib membawa bukti transfer & apiRefId MILIKNYA SENDIRI.
+              // Jangan pernah menularkan item.proofUrl / item.apiRefId ke baris mutasi lain dalam pos yang sama!
+              const ownProofUrl = isSharedMultiAlloc
+                ? (ba.proofUrl || '')
+                : (ba.proofUrl !== undefined ? (ba.proofUrl || '') : (item.proofUrl || ''));
+              const ownApiRefId = isSharedMultiAlloc
+                ? (ba.apiRefId || '')
+                : (ba.apiRefId !== undefined ? (ba.apiRefId || '') : (item.apiRefId || ''));
+              const siblingProofs = isSharedMultiAlloc
+                ? item.bankAllocations
+                    .filter(other => other && other !== ba && other.bankRowId !== ba.bankRowId && other.proofUrl)
+                    .map(other => other.proofUrl)
+                : [];
+              const siblingApiRefs = isSharedMultiAlloc
+                ? item.bankAllocations
+                    .filter(other => other && other !== ba && other.bankRowId !== ba.bankRowId && other.apiRefId)
+                    .map(other => String(other.apiRefId))
+                : [];
               activeReportAllocations.push({
                 rowId: ba.bankRowId,
                 date: ba.bankDate,
+                reportDate: date,
                 amount: Number(ba.amount || 0),
                 desc: ba.desc || ba.tenant || '',
-                proofUrl: ba.proofUrl || item.proofUrl || '',
-                apiRefId: ba.apiRefId || item.apiRefId || ''
+                proofUrl: ownProofUrl,
+                apiRefId: ownApiRefId,
+                explicitEmptyProof: ba.proofUrl === '' && (ba.apiRefId === '' || ba.apiRefId === undefined),
+                siblingProofs,
+                siblingApiRefs
               });
             }
           });
@@ -645,9 +677,13 @@ export const reconcileOrphanBankItems = (reports, rows) => {
           activeReportAllocations.push({
             rowId: item.bankMatchRowId,
             date: item.bankMatchDate,
+            reportDate: date,
             amount: Number(item.originBankAllocAmount || 0),
             proofUrl: item.proofUrl || '',
-            apiRefId: item.apiRefId || ''
+            apiRefId: item.apiRefId || '',
+            explicitEmptyProof: false,
+            siblingProofs: [],
+            siblingApiRefs: []
           });
         }
       });
@@ -674,20 +710,50 @@ export const reconcileOrphanBankItems = (reports, rows) => {
         r.status = 'matched';
         r.isFromInputBaru = true;
         if (!r.matchedTo && alloc.desc) r.matchedTo = alloc.desc;
-        if (!r.proofUrl && alloc.proofUrl) r.proofUrl = alloc.proofUrl;
-        if (!r.apiRefId && alloc.apiRefId) r.apiRefId = alloc.apiRefId;
+        if (!r.manualProofCleared && !r.proofUrl && alloc.proofUrl) r.proofUrl = alloc.proofUrl;
+        if (!r.manualProofCleared && !r.apiRefId && alloc.apiRefId) r.apiRefId = alloc.apiRefId;
         rowsModified = true;
       } else {
-        if (!r.proofUrl && alloc.proofUrl) {
+        // Auto-bersihkan bukti/apiRefId yang tertular dari mutasi lain di pos yang sama (bug lama)
+        // Hanya pada bulan yang masih terbuka dan hanya bila alokasi ini eksplisit disimpan tanpa bukti API.
+        if (
+          alloc.explicitEmptyProof &&
+          r.isFromInputBaru &&
+          !r.manualProofEdited &&
+          !isDateInClosedMonth(alloc.reportDate) &&
+          !isDateInClosedMonth(r.date)
+        ) {
+          const leakedProof = Boolean(r.proofUrl && alloc.siblingProofs.includes(r.proofUrl));
+          const leakedLinkedProof = Boolean(r.linkedTo?.proofUrl && alloc.siblingProofs.includes(r.linkedTo.proofUrl));
+          const leakedApi = Boolean(r.apiRefId && alloc.siblingApiRefs.includes(String(r.apiRefId)));
+          if (leakedProof) {
+            r.proofUrl = '';
+            rowsModified = true;
+          }
+          if (leakedLinkedProof && r.linkedTo) {
+            r.linkedTo = { ...r.linkedTo, proofUrl: '' };
+            rowsModified = true;
+          }
+          if (leakedApi) {
+            const leakedIdStr = String(r.apiRefId);
+            r.apiRefId = '';
+            if (Array.isArray(r.apiRefIds)) {
+              r.apiRefIds = r.apiRefIds.filter(id => String(id) !== leakedIdStr);
+            }
+            rowsModified = true;
+          }
+        }
+
+        if (!r.manualProofCleared && !r.proofUrl && alloc.proofUrl) {
           r.proofUrl = alloc.proofUrl;
           rowsModified = true;
         }
-        if (!r.apiRefId && alloc.apiRefId) {
+        if (!r.manualProofCleared && !r.apiRefId && alloc.apiRefId) {
           r.apiRefId = alloc.apiRefId;
           rowsModified = true;
         }
       }
-      if (r.linkedTo && !r.linkedTo.proofUrl && (r.proofUrl || alloc.proofUrl)) {
+      if (!r.manualProofCleared && r.linkedTo && !r.linkedTo.proofUrl && (r.proofUrl || alloc.proofUrl)) {
         r.linkedTo.proofUrl = r.proofUrl || alloc.proofUrl;
         rowsModified = true;
       }
@@ -1086,7 +1152,7 @@ export default function App() {
   const [allReports, setAllReports] = useState(() => {
     const rawRep = getInitialState('tmr_v19_allReports', {});
     const rawBank = getInitialState('tmr_v19_bankRows', []);
-    const { cleanReports } = reconcileOrphanBankItems(rawRep, rawBank);
+    const { cleanReports } = reconcileOrphanBankItems(rawRep, rawBank, closedMonths);
     return cleanReports;
   });
   const [apiIpAddress, setApiIpAddress] = useState(() => getInitialState('tmr_v19_api_ip', 'localhost'));
@@ -1912,7 +1978,7 @@ export default function App() {
         const rawBankRows = ensureBankRowIds(payload.bankRows || []);
 
         // Rekonsiliasi orphan dan pastikan konsistensi alokasi mutasi bank
-        const { cleanReports, cleanRows } = reconcileOrphanBankItems(rawReports, rawBankRows);
+        const { cleanReports, cleanRows } = reconcileOrphanBankItems(rawReports, rawBankRows, payload.closedMonths || {});
         const safeReports = cleanReports;
         const safeBankRows = cleanRows || rawBankRows;
 
@@ -2141,7 +2207,7 @@ export default function App() {
         const rawRepPartitionsBeforeHeal = partitionReportsByMonth(loadedReports);
 
         // Rekonsiliasi orphan item & auto-heal alokasi mutasi
-        const { cleanReports: reconciledReports, cleanRows: reconciledRows, modified: wasReconciled } = reconcileOrphanBankItems(loadedReports, loadedBankRows);
+        const { cleanReports: reconciledReports, cleanRows: reconciledRows, modified: wasReconciled } = reconcileOrphanBankItems(loadedReports, loadedBankRows, loadedClosedMonths);
         if (wasReconciled) {
           loadedReports = reconciledReports;
           loadedBankRows = reconciledRows || loadedBankRows;
@@ -2488,7 +2554,7 @@ export default function App() {
       loadedBankRows = ensureBankRowIds(loadedBankRows);
       const rawBankPartitionsBeforeHeal = partitionBankRowsByMonth(loadedBankRows);
       const rawRepPartitionsBeforeHeal = partitionReportsByMonth(loadedReports);
-      const { cleanReports: cloudClean, cleanRows: cloudRows, modified: cloudMod } = reconcileOrphanBankItems(loadedReports, loadedBankRows);
+      const { cleanReports: cloudClean, cleanRows: cloudRows, modified: cloudMod } = reconcileOrphanBankItems(loadedReports, loadedBankRows, loadedClosedMonths);
       if (cloudMod) {
         loadedReports = cloudClean;
         loadedBankRows = cloudRows || loadedBankRows;
@@ -4410,7 +4476,7 @@ export default function App() {
 
                           const typeData = dayData[docKey];
 
-                          const apiItem = safeApis.find(a => String(a.id) === String(alloc.apiRefId));
+                          const apiItem = alloc.apiRefId ? safeApis.find(a => String(a.id) === String(alloc.apiRefId)) : null;
                           const rawProofUrl = alloc.proofUrl || apiItem?.buktiTransferUrl || apiItem?.buktiTransferDocUrl || apiItem?.pksDriveUrl || bankRow.proofUrl || '';
                           const isBase64Proof = (typeof rawProofUrl === 'string' && rawProofUrl.startsWith('data:image'));
                           // Untuk menjaga performa dan batas 1MB Firestore, URL base64 disimpan pada mutasi bank saja
@@ -4574,7 +4640,7 @@ export default function App() {
                           if (alloc.proofUrl) matchedProofUrl = alloc.proofUrl;
                           if (alloc.apiRefId) {
                             matchedApiRefIds.push(alloc.apiRefId);
-                            const apiItem = safeApis.find(a => String(a.id) === String(alloc.apiRefId));
+                            const apiItem = alloc.apiRefId ? safeApis.find(a => String(a.id) === String(alloc.apiRefId)) : null;
                             const url = alloc.proofUrl || apiItem?.buktiTransferUrl || apiItem?.buktiTransferDocUrl || apiItem?.pksDriveUrl || '';
                             if (url) matchedProofUrl = url;
                           }
@@ -4684,8 +4750,11 @@ export default function App() {
                                 let h = 0; for (let j = 0; j < it.itemNote.length; j++) { h = ((h << 5) - h) + it.itemNote.charCodeAt(j); h = h & h; }
                                 itemKey += `_note_${Math.abs(h)}`;
                               }
-                              const u = it.proofUrl || typeData.formData?.[itemKey + '_buktiUrl'];
-                              if (u && !linkedProofUrl) linkedProofUrl = u;
+                              const hasExistingAllocs = Array.isArray(it.bankAllocations) && it.bankAllocations.length > 0;
+                              if (!hasExistingAllocs) {
+                                const u = it.proofUrl || typeData.formData?.[itemKey + '_buktiUrl'];
+                                if (u && !linkedProofUrl) linkedProofUrl = u;
+                              }
                             }
                           });
 
@@ -4758,18 +4827,109 @@ export default function App() {
                         alert('Periode tanggal mutasi ini telah TUTUP BUKU. Keterangan mutasi tidak dapat diubah.');
                         return;
                       }
+                      const hasProofUpdate = Object.prototype.hasOwnProperty.call(updates || {}, 'proofUrl');
+                      const nextProofUrl = hasProofUpdate ? String(updates.proofUrl || '').trim() : undefined;
+                      const oldProofUrl = targetRow ? (targetRow.proofUrl || targetRow.linkedTo?.proofUrl || '') : '';
+                      const isExplicitClearProof = Boolean(updates?.clearProof) || (hasProofUpdate && Boolean(oldProofUrl) && !nextProofUrl);
+
                       const newBankRows = baseBankRows.map(r => {
                         if (r.id === rowId) {
-                          const updated = { ...r, ...updates };
-                          if (updates.proofUrl && updated.linkedTo) {
-                            updated.linkedTo = { ...updated.linkedTo, proofUrl: updates.proofUrl };
+                          const { clearProof: _ignoredClearFlag, ...cleanUpdates } = updates || {};
+                          const updated = { ...r, ...cleanUpdates };
+                          if (hasProofUpdate) {
+                            updated.proofUrl = nextProofUrl;
+                            if (updated.linkedTo) {
+                              updated.linkedTo = { ...updated.linkedTo, proofUrl: nextProofUrl };
+                            }
+                            if (nextProofUrl) {
+                              updated.manualProofEdited = true;
+                              delete updated.manualProofCleared;
+                            } else if (isExplicitClearProof) {
+                              updated.manualProofCleared = true;
+                              delete updated.manualProofEdited;
+                              updated.apiRefId = '';
+                              updated.apiRefIds = [];
+                            }
                           }
                           return updated;
                         }
                         return r;
                       });
+
+                      let nextReports = stateRef.current.allReports;
+                      if (hasProofUpdate && targetRow) {
+                        const clonedReports = JSON.parse(JSON.stringify(stateRef.current.allReports || {}));
+                        let reportsChanged = false;
+                        Object.keys(clonedReports).forEach(date => {
+                          if (isMonthClosed(date)) return;
+                          const dayData = clonedReports[date];
+                          if (!dayData || typeof dayData !== 'object') return;
+                          Object.keys(dayData).forEach(docKey => {
+                            const typeData = dayData[docKey];
+                            if (!typeData || !Array.isArray(typeData.activeItems)) return;
+                            typeData.activeItems.forEach(item => {
+                              if (!item) return;
+                              const itemKey = getActiveItemKey(item.catId, item.itemId || item.id, item.isSusulan, item.validDate, item.itemDate, item.itemNote);
+                              const baseKey = `${item.catId}_${item.itemId || item.id}`;
+                              const targetKey = (typeData.formData && typeData.formData[itemKey] !== undefined) ? itemKey : baseKey;
+
+                              if (Array.isArray(item.bankAllocations) && item.bankAllocations.length > 0) {
+                                let matchedMyAlloc = false;
+                                item.bankAllocations.forEach(ba => {
+                                  if (ba && ba.bankRowId === rowId) {
+                                    matchedMyAlloc = true;
+                                    if (ba.proofUrl !== nextProofUrl) {
+                                      ba.proofUrl = nextProofUrl;
+                                      reportsChanged = true;
+                                    }
+                                    if (isExplicitClearProof && ba.apiRefId) {
+                                      ba.apiRefId = '';
+                                      reportsChanged = true;
+                                    }
+                                  }
+                                });
+                                if (matchedMyAlloc) {
+                                  const anyProof = item.bankAllocations.find(ba => ba && ba.proofUrl)?.proofUrl || '';
+                                  if (isExplicitClearProof) {
+                                    if (!anyProof) {
+                                      if (item.proofUrl) { delete item.proofUrl; reportsChanged = true; }
+                                      if (typeData.formData && typeData.formData[targetKey + '_buktiUrl']) {
+                                        delete typeData.formData[targetKey + '_buktiUrl'];
+                                        reportsChanged = true;
+                                      }
+                                    } else if (item.proofUrl === oldProofUrl && !item.bankAllocations.some(ba => ba && ba.proofUrl === oldProofUrl)) {
+                                      item.proofUrl = anyProof;
+                                      if (typeData.formData) typeData.formData[targetKey + '_buktiUrl'] = anyProof;
+                                      reportsChanged = true;
+                                    }
+                                  } else if (nextProofUrl && item.bankAllocations.length === 1) {
+                                    item.proofUrl = nextProofUrl;
+                                    if (typeData.formData) typeData.formData[targetKey + '_buktiUrl'] = nextProofUrl;
+                                    reportsChanged = true;
+                                  }
+                                }
+                              } else if (item.bankMatchRowId === rowId || (Array.isArray(item.bankMatchRowIds) && item.bankMatchRowIds.length === 1 && item.bankMatchRowIds[0] === rowId)) {
+                                if (nextProofUrl) {
+                                  item.proofUrl = nextProofUrl;
+                                  if (typeData.formData) typeData.formData[targetKey + '_buktiUrl'] = nextProofUrl;
+                                  reportsChanged = true;
+                                } else if (isExplicitClearProof) {
+                                  delete item.proofUrl;
+                                  if (typeData.formData) delete typeData.formData[targetKey + '_buktiUrl'];
+                                  reportsChanged = true;
+                                }
+                              }
+                            });
+                          });
+                        });
+                        if (reportsChanged) {
+                          nextReports = clonedReports;
+                          setAllReports(nextReports);
+                        }
+                      }
+
                       setBankRows(newBankRows);
-                      saveToFirebaseDirectly(stateRef.current.allReports, newBankRows);
+                      saveToFirebaseDirectly(nextReports, newBankRows);
                     }}
                     onUnlinkBankRow={async (bankRow) => {
                       if (
@@ -4873,12 +5033,17 @@ export default function App() {
                               let removedAlloc = null;
 
                               if (hasAllocArray) {
+                                const hasExactRowIdMatch = Boolean(
+                                  targetRowId && item.bankAllocations.some(ba => ba && ba.bankRowId === targetRowId)
+                                );
                                 remainingAllocations = item.bankAllocations.filter(ba => {
-                                  const matchesThisAlloc = (
-                                    (targetRowId && ba.bankRowId === targetRowId) ||
-                                    (targetApiRefId && String(ba.apiRefId || '') === targetApiRefId) ||
-                                    (targetProofUrl && ba.proofUrl && ba.proofUrl === targetProofUrl)
-                                  );
+                                  const matchesThisAlloc = hasExactRowIdMatch
+                                    ? (ba && ba.bankRowId === targetRowId)
+                                    : (
+                                        (targetRowId && ba.bankRowId === targetRowId) ||
+                                        (targetApiRefId && String(ba.apiRefId || '') === targetApiRefId) ||
+                                        (targetProofUrl && ba.proofUrl && ba.proofUrl === targetProofUrl)
+                                      );
                                   if (matchesThisAlloc && !removedAlloc) {
                                     removedAlloc = ba;
                                     return false; // Lepaskan alokasi spesifik ini
