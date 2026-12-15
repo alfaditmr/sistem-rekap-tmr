@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { safeString, formatTanggalTtd, getLocalYMD } from '../../utils/formatters';
 import { DEFAULT_SIGNATURES, getClosedMonthsInRange } from '../../utils/signatureResolver';
+import { TANGGAL_MERAH_DAN_CUTI_BERSAMA, parseLocalYMD } from '../../utils/transitValidation';
 
 /**
  * Komponen Tab Pengaturan Master Menu Admin
@@ -58,6 +59,8 @@ export default function MasterSettingsTab({
   bankRows = [],
   closedMonths = {},
   onToggleCloseMonth,
+  customHolidays = { added: {}, removed: {} },
+  onUpdateCustomHolidays,
   formatRp,
   onDownloadBackup,
   onRestoreBackup
@@ -85,6 +88,94 @@ export default function MasterSettingsTab({
     note: ''
   }));
   const [plhError, setPlhError] = useState('');
+
+  // State form Kalender Tanggal Merah & Cuti Bersama (SKB 3 Menteri)
+  const [holidayYearFilter, setHolidayYearFilter] = useState(() => String(new Date().getFullYear()));
+  const [newHolidayDate, setNewHolidayDate] = useState('');
+  const [newHolidayName, setNewHolidayName] = useState('');
+  const [holidayError, setHolidayError] = useState('');
+
+  const holidayYears = useMemo(() => {
+    const years = new Set(['2025', '2026', '2027']);
+    Object.keys(TANGGAL_MERAH_DAN_CUTI_BERSAMA).forEach(d => years.add(d.slice(0, 4)));
+    Object.keys(customHolidays?.added || {}).forEach(d => {
+      if (d && d.length >= 4) years.add(d.slice(0, 4));
+    });
+    return Array.from(years).sort();
+  }, [customHolidays]);
+
+  const holidayEntriesForYear = useMemo(() => {
+    const added = customHolidays?.added || {};
+    const removed = customHolidays?.removed || {};
+    const allKeys = new Set([
+      ...Object.keys(TANGGAL_MERAH_DAN_CUTI_BERSAMA),
+      ...Object.keys(added)
+    ]);
+    const dayNames = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    return Array.from(allKeys)
+      .filter(ymd => ymd && ymd.startsWith(`${holidayYearFilter}-`))
+      .sort()
+      .map(ymd => {
+        const isBuiltin = Boolean(TANGGAL_MERAH_DAN_CUTI_BERSAMA[ymd]);
+        const isCustomAdded = Boolean(added[ymd]);
+        const isDisabled = isBuiltin && Boolean(removed[ymd]) && !isCustomAdded;
+        const name = isCustomAdded ? added[ymd] : TANGGAL_MERAH_DAN_CUTI_BERSAMA[ymd];
+        const dt = parseLocalYMD(ymd);
+        const dow = dt ? dt.getDay() : -1;
+        const dayName = dow >= 0 ? dayNames[dow] : '';
+        const isWeekday = dow >= 1 && dow <= 5;
+        return { ymd, name, dayName, isWeekday, isBuiltin, isCustomAdded, isDisabled };
+      });
+  }, [customHolidays, holidayYearFilter]);
+
+  const handleAddCustomHoliday = (e) => {
+    e.preventDefault();
+    setHolidayError('');
+    const ymd = String(newHolidayDate || '').trim().slice(0, 10);
+    const label = String(newHolidayName || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
+      setHolidayError('Pilih tanggal yang valid terlebih dahulu.');
+      return;
+    }
+    if (!label) {
+      setHolidayError('Nama hari libur / cuti bersama wajib diisi.');
+      return;
+    }
+    const nextAdded = { ...(customHolidays?.added || {}), [ymd]: label };
+    const nextRemoved = { ...(customHolidays?.removed || {}) };
+    delete nextRemoved[ymd];
+    if (onUpdateCustomHolidays) {
+      onUpdateCustomHolidays(
+        { added: nextAdded, removed: nextRemoved },
+        `Tanggal merah "${label}" (${ymd}) ditambahkan & disimpan ke Cloud!`
+      );
+    }
+    setHolidayYearFilter(ymd.slice(0, 4));
+    setNewHolidayDate('');
+    setNewHolidayName('');
+  };
+
+  const handleRemoveOrToggleHoliday = (entry) => {
+    const nextAdded = { ...(customHolidays?.added || {}) };
+    const nextRemoved = { ...(customHolidays?.removed || {}) };
+    let msg = '';
+    if (entry.isCustomAdded && !entry.isBuiltin) {
+      delete nextAdded[entry.ymd];
+      msg = `Tanggal merah kustom ${entry.ymd} dihapus.`;
+    } else if (entry.isCustomAdded && entry.isBuiltin) {
+      delete nextAdded[entry.ymd];
+      msg = `Tanggal ${entry.ymd} dikembalikan ke nama bawaan SKB 3 Menteri.`;
+    } else if (entry.isDisabled) {
+      delete nextRemoved[entry.ymd];
+      msg = `Tanggal merah SKB ${entry.ymd} diaktifkan kembali (Tarif PPS Rp 7.500).`;
+    } else {
+      nextRemoved[entry.ymd] = true;
+      msg = `Tanggal ${entry.ymd} dinonaktifkan dari daftar libur (Tarif PPS jadi Hari Biasa Rp 6.000).`;
+    }
+    if (onUpdateCustomHolidays) {
+      onUpdateCustomHolidays({ added: nextAdded, removed: nextRemoved }, msg);
+    }
+  };
 
   const plhSchedules = useMemo(() => {
     const list = Array.isArray(signatures?.plhSchedules) ? signatures.plhSchedules : [];
@@ -420,8 +511,24 @@ export default function MasterSettingsTab({
             </button>
 
             <button
+              onClick={() => setActiveMasterMenu('harilibur')}
+              className="bg-white p-6 rounded-2xl shadow-sm border border-rose-200 hover:border-rose-300 hover:shadow-md hover:-translate-y-1 transition-all flex flex-col items-center text-center gap-4 group relative"
+            >
+              <span className="absolute top-3.5 right-3.5 bg-rose-50 text-rose-700 text-[10px] font-black px-2 py-0.5 rounded-full border border-rose-200 shadow-2xs">
+                SKB 3 Menteri
+              </span>
+              <div className="w-16 h-16 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center group-hover:scale-110 transition-transform">
+                <Calendar size={32} />
+              </div>
+              <div>
+                <h3 className="font-bold text-gray-800 text-base mb-1">Tanggal Merah & Cuti</h3>
+                <p className="text-xs text-gray-500">Kalender SKB 3 Menteri untuk validasi tarif PPS Rp 7.500.</p>
+              </div>
+            </button>
+
+            <button
               onClick={() => setActiveMasterMenu('koneksi')}
-              className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 hover:shadow-md hover:-translate-y-1 transition-all flex flex-col items-center text-center gap-4 group sm:col-span-2 lg:col-span-1"
+              className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 hover:shadow-md hover:-translate-y-1 transition-all flex flex-col items-center text-center gap-4 group"
             >
               <div className="w-16 h-16 rounded-2xl bg-purple-100 text-purple-600 flex items-center justify-center group-hover:scale-110 transition-transform">
                 <Cloud size={32} />
@@ -1237,6 +1344,164 @@ export default function MasterSettingsTab({
                 >
                   <Plus size={20} /> Buat Kategori Baru
                 </button>
+              </div>
+            </div>
+          )}
+
+          {activeMasterMenu === 'harilibur' && (
+            <div className="space-y-6">
+              <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6">
+                <h2 className="text-xl font-black text-gray-800 flex items-center gap-2.5 mb-2">
+                  <Calendar size={26} className="text-rose-600" /> Kalender Tanggal Merah & Cuti Bersama (SKB 3 Menteri)
+                </h2>
+                <p className="text-sm text-gray-600 leading-relaxed">
+                  Daftar ini menentukan otomatis kapan tiket <strong>Pusat Primata Schmutzer (PPS)</strong> divalidasi dengan tarif <strong>Hari Besar</strong> atau <strong>Hari Biasa</strong> di Ruang Transit (3A & IWM), Input Harian, dan Cetak Bukti Rekonsiliasi Per Channel.
+                </p>
+
+                <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  <div className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 text-rose-900">
+                    <div className="font-black text-rose-800 mb-1">🔴 Tarif Hari Besar — Rp 7.500 (Romb 25%: Rp 5.625)</div>
+                    <p className="text-rose-800/90 leading-relaxed">
+                      Berlaku otomatis pada hari <strong>Sabtu, Minggu</strong>, serta seluruh <strong>Tanggal Merah & Cuti Bersama SKB 3 Menteri</strong> (termasuk yang jatuh di hari <strong>Senin–Jumat</strong>).
+                    </p>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-slate-800">
+                    <div className="font-black text-slate-800 mb-1">⚫ Tarif Hari Biasa — Rp 6.000 (Romb 25%: Rp 4.500)</div>
+                    <p className="text-slate-600 leading-relaxed">
+                      Berlaku pada hari <strong>Senin–Jumat tanggal hitam</strong> (di luar daftar SKB 3 Menteri), termasuk <strong>Senin tanggal hitam</strong> ketika TMR tetap buka karena kebijakan geser libur satwa.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Form Tambah Tanggal Merah / Cuti Bersama Baru */}
+              <form onSubmit={handleAddCustomHoliday} className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 space-y-4">
+                <h3 className="text-sm font-black text-gray-800 uppercase tracking-wider flex items-center gap-2">
+                  <Plus size={16} className="text-rose-600" /> Tambah Tanggal Merah / Cuti Bersama Baru (Revisi SKB / Tahun 2028+)
+                </h3>
+                {holidayError && (
+                  <div className="bg-red-50 border border-red-200 text-red-700 text-xs font-bold px-3 py-2 rounded-lg">
+                    ⚠️ {holidayError}
+                  </div>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Tanggal</label>
+                    <input
+                      type="date"
+                      value={newHolidayDate}
+                      onChange={(e) => setNewHolidayDate(e.target.value)}
+                      className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm font-bold text-gray-800 outline-none focus:ring-2 focus:ring-rose-500"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 flex flex-col sm:flex-row gap-2">
+                    <div className="flex-1">
+                      <label className="block text-xs font-bold text-gray-600 uppercase mb-1">Nama Hari Libur / Cuti Bersama</label>
+                      <input
+                        type="text"
+                        value={newHolidayName}
+                        onChange={(e) => setNewHolidayName(e.target.value)}
+                        placeholder="Contoh: Cuti Bersama Tahun Baru 2028 (SKB 3 Menteri)"
+                        className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm text-gray-800 outline-none focus:ring-2 focus:ring-rose-500"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-sm transition-colors flex items-center justify-center gap-1.5 shrink-0 sm:self-end"
+                    >
+                      <Plus size={16} /> Tambah & Simpan
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              {/* Daftar Tanggal Merah Per Tahun */}
+              <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+                <div className="p-4 bg-gray-50 border-b border-gray-200 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-black text-gray-600 uppercase">Filter Tahun:</span>
+                    {holidayYears.map((yr) => (
+                      <button
+                        key={yr}
+                        type="button"
+                        onClick={() => setHolidayYearFilter(yr)}
+                        className={`px-3 py-1 rounded-lg text-xs font-black transition-colors ${
+                          holidayYearFilter === yr
+                            ? 'bg-rose-600 text-white shadow-xs'
+                            : 'bg-white text-gray-700 border border-gray-300 hover:bg-gray-100'
+                        }`}
+                      >
+                        {yr}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="text-xs font-bold text-gray-500">
+                    {holidayEntriesForYear.filter(e => !e.isDisabled).length} tanggal aktif di tahun {holidayYearFilter}
+                  </span>
+                </div>
+
+                <div className="divide-y divide-gray-100">
+                  {holidayEntriesForYear.length === 0 ? (
+                    <div className="p-8 text-center text-sm text-gray-500">
+                      Belum ada daftar Tanggal Merah / Cuti Bersama untuk tahun {holidayYearFilter}. Tambahkan lewat formulir di atas.
+                    </div>
+                  ) : (
+                    holidayEntriesForYear.map((entry) => (
+                      <div
+                        key={entry.ymd}
+                        className={`px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                          entry.isDisabled ? 'bg-gray-50/80 opacity-60' : 'hover:bg-rose-50/30'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                          <span className={`font-mono text-xs font-black px-2.5 py-1 rounded-lg border ${
+                            entry.isDisabled
+                              ? 'bg-gray-100 text-gray-500 border-gray-200 line-through'
+                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                          }`}>
+                            {entry.ymd}
+                          </span>
+                          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
+                            entry.isWeekday
+                              ? 'bg-amber-100 text-amber-900 border border-amber-200'
+                              : 'bg-gray-100 text-gray-600 border border-gray-200'
+                          }`}>
+                            {entry.dayName}{entry.isWeekday ? ' (Sen–Jum → Rp 7.500)' : ' (Weekend)'}
+                          </span>
+                          <span className={`text-sm font-bold ${entry.isDisabled ? 'line-through text-gray-500' : 'text-gray-800'}`}>
+                            {entry.name}
+                          </span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            entry.isCustomAdded
+                              ? 'bg-blue-100 text-blue-700'
+                              : 'bg-emerald-100 text-emerald-700'
+                          }`}>
+                            {entry.isCustomAdded ? 'Tambahan Admin' : 'SKB 3 Menteri'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveOrToggleHoliday(entry)}
+                          className={`text-xs font-bold px-3 py-1.5 rounded-lg border transition-colors shrink-0 self-start sm:self-center ${
+                            entry.isCustomAdded && !entry.isBuiltin
+                              ? 'text-red-600 bg-red-50 border-red-200 hover:bg-red-100'
+                              : entry.isDisabled
+                                ? 'text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
+                                : 'text-gray-600 bg-white border-gray-200 hover:bg-gray-100'
+                          }`}
+                        >
+                          {entry.isCustomAdded && !entry.isBuiltin
+                            ? 'Hapus'
+                            : entry.isCustomAdded && entry.isBuiltin
+                              ? 'Reset Bawaan'
+                              : entry.isDisabled
+                                ? 'Aktifkan Kembali'
+                                : 'Nonaktifkan'}
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
               </div>
             </div>
           )}

@@ -43,6 +43,7 @@ import {
 import { STANDARD_FACILITY_ITEMS, ensureStandardFacilityCategories } from './utils/categoryHelper';
 import { hasBankMutationConnection, resolveReportItemNominal } from './utils/bankConnectionStatus';
 import { applyTransitInjectionToReport } from './utils/transitInjectionHelper';
+import { setCustomHolidaysConfig } from './utils/transitValidation';
 import {
   checkLoginThrottle,
   recordLoginFailure,
@@ -1149,6 +1150,11 @@ export default function App() {
 
   const [targets, setTargets] = useState(() => getInitialState('tmr_v19_targets', {}));
   const [closedMonths, setClosedMonths] = useState(() => getInitialState('tmr_v19_closedMonths', {}));
+  const [customHolidays, setCustomHolidays] = useState(() => {
+    const init = getInitialState('tmr_v19_customHolidays', { added: {}, removed: {} });
+    setCustomHolidaysConfig(init);
+    return init;
+  });
   const [allReports, setAllReports] = useState(() => {
     const rawRep = getInitialState('tmr_v19_allReports', {});
     const rawBank = getInitialState('tmr_v19_bankRows', []);
@@ -1285,6 +1291,11 @@ export default function App() {
     scheduleLocalStorageWrite('tmr_v19_closedMonths', closedMonths, 250);
   }, [closedMonths, user]);
   useEffect(() => {
+    setCustomHolidaysConfig(customHolidays);
+    if (isFirstMountStorageRef.current || !user) return;
+    scheduleLocalStorageWrite('tmr_v19_customHolidays', customHolidays, 250);
+  }, [customHolidays, user]);
+  useEffect(() => {
     if (isFirstMountStorageRef.current || !user) return;
     scheduleLocalStorageWrite('tmr_v19_allReports', allReports, 400);
   }, [allReports, user]);
@@ -1308,7 +1319,8 @@ export default function App() {
     signatures,
     categories,
     targets,
-    closedMonths
+    closedMonths,
+    customHolidays
   });
   stateRef.current = {
     allReports,
@@ -1316,7 +1328,8 @@ export default function App() {
     signatures,
     categories,
     targets,
-    closedMonths
+    closedMonths,
+    customHolidays
   };
 
   const lastLocalUpdatedRef = useRef(getInitialState('tmr_v19_lastUpdated', ''));
@@ -1467,6 +1480,7 @@ export default function App() {
         categories: stateRef.current.categories,
         targets: stateRef.current.targets,
         closedMonths: stateRef.current.closedMonths || {},
+        customHolidays: stateRef.current.customHolidays || { added: {}, removed: {} },
         allReports: stateRef.current.allReports,
         bankRows: allBankRows,
         lastWriterId: CLIENT_ID,
@@ -1498,6 +1512,7 @@ export default function App() {
     const nextCats = updates.categories !== undefined ? updates.categories : current.categories;
     const nextTargets = updates.targets !== undefined ? updates.targets : current.targets;
     const nextClosedMonths = updates.closedMonths !== undefined ? updates.closedMonths : current.closedMonths;
+    const nextCustomHolidays = updates.customHolidays !== undefined ? updates.customHolidays : (current.customHolidays || { added: {}, removed: {} });
 
     // 1. Sinkronkan stateRef secara instan (0ms)
     stateRef.current = {
@@ -1506,7 +1521,8 @@ export default function App() {
       signatures: nextSigs,
       categories: nextCats,
       targets: nextTargets,
-      closedMonths: nextClosedMonths
+      closedMonths: nextClosedMonths,
+      customHolidays: nextCustomHolidays
     };
 
     // 2. Sinkronkan React state
@@ -1516,6 +1532,10 @@ export default function App() {
     if (updates.categories !== undefined) setCategories(nextCats);
     if (updates.targets !== undefined) setTargets(nextTargets);
     if (updates.closedMonths !== undefined) setClosedMonths(nextClosedMonths);
+    if (updates.customHolidays !== undefined) {
+      setCustomHolidaysConfig(nextCustomHolidays);
+      setCustomHolidays(nextCustomHolidays);
+    }
 
     const nowIso = new Date().toISOString();
     lastLocalUpdatedRef.current = nowIso;
@@ -1555,6 +1575,7 @@ export default function App() {
     if (updates.categories !== undefined) writeStorage('tmr_v19_categories', nextCats);
     if (updates.targets !== undefined) writeStorage('tmr_v19_targets', nextTargets);
     if (updates.closedMonths !== undefined) writeStorage('tmr_v19_closedMonths', nextClosedMonths);
+    if (updates.customHolidays !== undefined) writeStorage('tmr_v19_customHolidays', nextCustomHolidays);
     writeStorage('tmr_v19_lastUpdated', nowIso);
 
     if (options.showToastMessage) {
@@ -1618,12 +1639,13 @@ export default function App() {
           });
         }
 
-        // Deteksi perubahan konfigurasi master (ttd, kategori, target, status tutup buku)
+        // Deteksi perubahan konfigurasi master (ttd, kategori, target, status tutup buku, kalender libur SKB)
         const currentConfig = {
           signatures: stateRef.current.signatures || {},
           categories: stateRef.current.categories || [],
           targets: stateRef.current.targets || {},
-          closedMonths: stateRef.current.closedMonths || {}
+          closedMonths: stateRef.current.closedMonths || {},
+          customHolidays: stateRef.current.customHolidays || { added: {}, removed: {} }
         };
         const configHash = JSON.stringify(currentConfig);
         const configChanged = forceAll || (configHash !== previousConfigRef.current);
@@ -1665,6 +1687,7 @@ export default function App() {
               categories: currentConfig.categories,
               targets: currentConfig.targets,
               closedMonths: currentConfig.closedMonths,
+              customHolidays: currentConfig.customHolidays,
               lastWriterId: CLIENT_ID,
               lastUpdated: nowIso
             }))
@@ -1871,6 +1894,7 @@ export default function App() {
         categories: cats,
         targets: tgts,
         closedMonths: closed,
+        customHolidays: stateRef.current.customHolidays || { added: {}, removed: {} },
         apiIpAddress: apiIpAddress || 'localhost',
         rekonOfficerName: rekonOfficerName || '',
         ...(apiDataCache ? { apiDataCache } : {})
@@ -2038,7 +2062,8 @@ export default function App() {
             signatures: normalizeOfficialSignatures(payload.signatures || stateRef.current.signatures),
             categories: payload.categories || stateRef.current.categories,
             targets: payload.targets || stateRef.current.targets,
-            closedMonths: payload.closedMonths || {}
+            closedMonths: payload.closedMonths || {},
+            customHolidays: payload.customHolidays || stateRef.current.customHolidays || { added: {}, removed: {} }
           }, {
             immediate: true,
             forceAllPartitions: true,
@@ -2095,6 +2120,7 @@ export default function App() {
         let loadedCats = [];
         let loadedTargets = {};
         let loadedClosedMonths = {};
+        let loadedCustomHolidays = { added: {}, removed: {} };
 
         const hasBankShards = !bankSnap.empty;
         const hasReportShards = !repSnap.empty;
@@ -2123,6 +2149,7 @@ export default function App() {
           loadedCats = cd.categories || [];
           loadedTargets = cd.targets || {};
           loadedClosedMonths = cd.closedMonths || {};
+          loadedCustomHolidays = cd.customHolidays || { added: {}, removed: {} };
         }
 
         // 2. Proteksi Zero Data Loss: Jika partisi belum ada atau masih kosong, migrasikan dari 'tmr_rekapitulasi_pusat'
@@ -2214,13 +2241,15 @@ export default function App() {
         }
 
         // Terapkan ke stateRef & React state
+        setCustomHolidaysConfig(loadedCustomHolidays);
         stateRef.current = {
           allReports: loadedReports,
           bankRows: loadedBankRows,
           signatures: loadedSigs,
           categories: loadedCats,
           targets: loadedTargets,
-          closedMonths: loadedClosedMonths
+          closedMonths: loadedClosedMonths,
+          customHolidays: loadedCustomHolidays
         };
 
         safeSetLocalStorage('tmr_v19_allReports', loadedReports);
@@ -2229,11 +2258,13 @@ export default function App() {
         safeSetLocalStorage('tmr_v19_categories', loadedCats);
         safeSetLocalStorage('tmr_v19_targets', loadedTargets);
         safeSetLocalStorage('tmr_v19_closedMonths', loadedClosedMonths);
+        safeSetLocalStorage('tmr_v19_customHolidays', loadedCustomHolidays);
 
         setSignatures(loadedSigs);
         setCategories(loadedCats);
         setTargets(loadedTargets);
         setClosedMonths(loadedClosedMonths);
+        setCustomHolidays(loadedCustomHolidays);
         setAllReports(loadedReports);
         setBankRows(loadedBankRows);
 
@@ -2256,7 +2287,8 @@ export default function App() {
           signatures: loadedSigs,
           categories: loadedCats,
           targets: loadedTargets,
-          closedMonths: loadedClosedMonths
+          closedMonths: loadedClosedMonths,
+          customHolidays: loadedCustomHolidays
         });
 
         // 5. AUTO-MIGRATION: Jika partisi bulanan di Firestore belum ada, simpan partisi awal sekarang (Hanya untuk Admin)
@@ -2293,6 +2325,7 @@ export default function App() {
               categories: loadedCats,
               targets: loadedTargets,
               closedMonths: loadedClosedMonths,
+              customHolidays: loadedCustomHolidays,
               lastWriterId: CLIENT_ID,
               lastUpdated: nowIso
             }))
@@ -2463,11 +2496,18 @@ export default function App() {
             setClosedMonths(data.closedMonths);
             safeSetLocalStorage('tmr_v19_closedMonths', data.closedMonths);
           }
+          if (data.customHolidays !== undefined) {
+            setCustomHolidaysConfig(data.customHolidays);
+            stateRef.current.customHolidays = data.customHolidays;
+            setCustomHolidays(data.customHolidays);
+            safeSetLocalStorage('tmr_v19_customHolidays', data.customHolidays);
+          }
           previousConfigRef.current = JSON.stringify({
             signatures: stateRef.current.signatures,
             categories: data.categories || stateRef.current.categories,
             targets: data.targets || stateRef.current.targets,
-            closedMonths: data.closedMonths || stateRef.current.closedMonths || {}
+            closedMonths: data.closedMonths || stateRef.current.closedMonths || {},
+            customHolidays: data.customHolidays || stateRef.current.customHolidays || { added: {}, removed: {} }
           });
           setSyncStatus('synced');
         }, (error) => {
@@ -2510,6 +2550,7 @@ export default function App() {
       let loadedCats = [];
       let loadedTargets = {};
       let loadedClosedMonths = {};
+      let loadedCustomHolidays = { added: {}, removed: {} };
 
       bankSnap.forEach(d => {
         const bd = d.data();
@@ -2527,6 +2568,7 @@ export default function App() {
         loadedCats = ensureStandardFacilityCategories(cd.categories || []);
         loadedTargets = cd.targets || {};
         loadedClosedMonths = cd.closedMonths || {};
+        loadedCustomHolidays = cd.customHolidays || { added: {}, removed: {} };
       }
 
       // Fallback master legacy jika koleksi partisi kosong
@@ -2560,12 +2602,14 @@ export default function App() {
         loadedBankRows = cloudRows || loadedBankRows;
       }
 
+      setCustomHolidaysConfig(loadedCustomHolidays);
       safeSetLocalStorage('tmr_v19_allReports', loadedReports);
       safeSetLocalStorage('tmr_v19_bankRows', loadedBankRows);
       safeSetLocalStorage('tmr_v19_signatures', loadedSigs);
       safeSetLocalStorage('tmr_v19_categories', loadedCats);
       safeSetLocalStorage('tmr_v19_targets', loadedTargets);
       safeSetLocalStorage('tmr_v19_closedMonths', loadedClosedMonths);
+      safeSetLocalStorage('tmr_v19_customHolidays', loadedCustomHolidays);
 
       stateRef.current = {
         allReports: loadedReports,
@@ -2573,7 +2617,8 @@ export default function App() {
         signatures: loadedSigs,
         categories: loadedCats,
         targets: loadedTargets,
-        closedMonths: loadedClosedMonths
+        closedMonths: loadedClosedMonths,
+        customHolidays: loadedCustomHolidays
       };
 
       // Perbarui hash tracking
@@ -2593,7 +2638,8 @@ export default function App() {
         signatures: loadedSigs,
         categories: loadedCats,
         targets: loadedTargets,
-        closedMonths: loadedClosedMonths
+        closedMonths: loadedClosedMonths,
+        customHolidays: loadedCustomHolidays
       });
 
       if (!isFinanceViewerUser(user) && (cloudMod || hasUnsyncedLocal)) {
@@ -2643,6 +2689,7 @@ export default function App() {
       setCategories(loadedCats);
       setTargets(loadedTargets);
       setClosedMonths(loadedClosedMonths);
+      setCustomHolidays(loadedCustomHolidays);
       setAllReports(loadedReports);
       setBankRows(loadedBankRows);
 
@@ -5478,6 +5525,13 @@ export default function App() {
                 formatRp={formatRp}
                 closedMonths={closedMonths}
                 onToggleCloseMonth={handleToggleCloseMonth}
+                customHolidays={customHolidays}
+                onUpdateCustomHolidays={(nextHolidays, toastMsg) => {
+                  saveState({ customHolidays: nextHolidays }, {
+                    immediate: true,
+                    showToastMessage: toastMsg || 'Kalender Tanggal Merah & Cuti Bersama disimpan ke Cloud!'
+                  });
+                }}
                 onDownloadBackup={handleDownloadBackup}
                 onRestoreBackup={handleRestoreBackup}
               />

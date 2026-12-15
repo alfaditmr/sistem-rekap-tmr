@@ -28,7 +28,7 @@ import {
   parseYmd,
   getActiveItemKey
 } from '../../utils/formatters';
-import { checkTicketItemTarif } from '../../utils/transitValidation';
+import { checkTicketItemTarif, getHolidayOrWeekendInfo } from '../../utils/transitValidation';
 import { getItemBankConnectionInfo, evaluateDayBankConnection } from '../../utils/bankConnectionStatus';
 import { getMonthKeyFromYmd, formatTanggalSusulanId } from '../../utils/rekonSusulanHelper';
 import FloatingBankStatusPanel, { ManualReconNoteModal } from './FloatingBankStatusPanel';
@@ -416,6 +416,36 @@ export default function InputHarianTab({
             </span>
           </div>
         </div>
+        {activeType === 'utama' && (() => {
+          const dayInfo = getHolidayOrWeekendInfo(reportDate);
+          if (dayInfo.isHolidayDate) {
+            return (
+              <div className="mt-3 pt-2.5 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg">
+                  <Calendar size={13} className="text-rose-600 shrink-0" />
+                  <span>Tanggal Merah / Cuti Bersama (SKB 3 Menteri): {dayInfo.holidayName}</span>
+                </span>
+                <span className="font-bold text-rose-800 bg-rose-100/80 border border-rose-200 px-2.5 py-1 rounded-lg">
+                  Tarif PPS Berlaku: Rp 7.500/org • Rombongan 25%: Rp 5.625/org
+                </span>
+              </div>
+            );
+          }
+          if (dayInfo.isMonday) {
+            return (
+              <div className="mt-3 pt-2.5 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-bold text-slate-700 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-lg">
+                  <Calendar size={13} className="text-slate-600 shrink-0" />
+                  <span>Senin Tanggal Hitam (Hari Kerja Biasa) — jika TMR buka karena kebijakan, tarif PPS tetap Hari Biasa</span>
+                </span>
+                <span className="font-bold text-slate-700 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-lg">
+                  Tarif PPS: Rp 6.000/org • Rombongan 25%: Rp 4.500/org
+                </span>
+              </div>
+            );
+          }
+          return null;
+        })()}
       </div>
 
       {/* 4. Form Tambah Transaksi Manual */}
@@ -693,6 +723,7 @@ export default function InputHarianTab({
                   let ticketCount = 0;
                   let validCount = 0;
                   let fractionCount = 0;
+                  let ppsWarningCount = 0;
 
                   group.activeItems.forEach((it) => {
                     const itKey = getActiveItemKey(group.catId, it.id, group.isSusulan, group.validDate, group.itemDate, it.itemNote);
@@ -700,8 +731,12 @@ export default function InputHarianTab({
                     const chk = checkTicketItemTarif(it, group, val, group.validDate || group.itemDate || reportDate);
                     if (chk.hasCheck) {
                       ticketCount++;
-                      if (chk.isValid) validCount++;
-                      else fractionCount++;
+                      if (chk.isValid) {
+                        validCount++;
+                        if (chk.hasWarning && !chk.isSoftInfo) ppsWarningCount++;
+                      } else {
+                        fractionCount++;
+                      }
                     }
                   });
 
@@ -718,10 +753,18 @@ export default function InputHarianTab({
 
                   if (validCount > 0) {
                     return (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-2.5 py-0.5 rounded-full shadow-2xs" title="Semua nominal tiket terisi habis dibagi tarif resmi (bebas pecahan)">
-                        <CheckCircle2 size={12} className="text-emerald-600 shrink-0" />
-                        <span>{validCount} Tiket Valid & Bulat</span>
-                      </span>
+                      <div className="inline-flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-2.5 py-0.5 rounded-full shadow-2xs" title="Semua nominal tiket terisi habis dibagi tarif resmi (bebas pecahan)">
+                          <CheckCircle2 size={12} className="text-emerald-600 shrink-0" />
+                          <span>{validCount} Tiket Valid & Bulat</span>
+                        </span>
+                        {ppsWarningCount > 0 && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2.5 py-0.5 rounded-full shadow-2xs" title="Ada pos PPS yang tarifnya berbeda dengan status hari kalender (cek agar tidak salah pos)">
+                            <AlertTriangle size={12} className="text-amber-600 shrink-0" />
+                            <span>{ppsWarningCount} Cek Pos PPS</span>
+                          </span>
+                        )}
+                      </div>
                     );
                   }
 
@@ -964,22 +1007,44 @@ export default function InputHarianTab({
 
                           if (ticketCheck.isValid) {
                             return (
-                              <div
-                                className="mt-1.5 flex items-center gap-1.5 text-[11px] text-emerald-700 bg-emerald-50/90 border border-emerald-200 px-2 py-0.5 rounded-md font-semibold shadow-2xs select-none"
-                                title={`Valid & Bulat: ${ticketCheck.label}`}
-                              >
-                                <CheckCircle2 size={12} className="text-emerald-600 shrink-0" />
-                                <span>OK: {ticketCheck.label}</span>
+                              <div className="mt-1.5 space-y-1">
+                                <div
+                                  className="flex items-center gap-1.5 text-[11px] text-emerald-700 bg-emerald-50/90 border border-emerald-200 px-2 py-0.5 rounded-md font-semibold shadow-2xs select-none"
+                                  title={`Valid & Bulat: ${ticketCheck.label}`}
+                                >
+                                  <CheckCircle2 size={12} className="text-emerald-600 shrink-0" />
+                                  <span>OK: {ticketCheck.label}</span>
+                                </div>
+                                {ticketCheck.hasWarning && ticketCheck.warningMessage && (
+                                  <div
+                                    className={`flex items-start gap-1.5 text-[10px] px-2 py-1 rounded-md font-bold shadow-2xs select-none leading-snug ${
+                                      ticketCheck.isSoftInfo
+                                        ? 'text-blue-700 bg-blue-50 border border-blue-200'
+                                        : 'text-amber-800 bg-amber-50 border border-amber-300'
+                                    }`}
+                                    title={ticketCheck.warningMessage}
+                                  >
+                                    <AlertTriangle size={12} className={`${ticketCheck.isSoftInfo ? 'text-blue-600' : 'text-amber-600'} shrink-0 mt-0.5`} />
+                                    <span>{ticketCheck.warningMessage}</span>
+                                  </div>
+                                )}
                               </div>
                             );
                           } else {
                             return (
-                              <div
-                                className="mt-1.5 flex items-center gap-1.5 text-[11px] text-red-700 bg-red-50 border border-red-300 px-2.5 py-1 rounded-md font-bold shadow-xs select-none"
-                                title={ticketCheck.message}
-                              >
-                                <AlertTriangle size={12} className="text-red-600 shrink-0" />
-                                <span>⚠️ {ticketCheck.message}</span>
+                              <div className="mt-1.5 space-y-1">
+                                <div
+                                  className="flex items-center gap-1.5 text-[11px] text-red-700 bg-red-50 border border-red-300 px-2.5 py-1 rounded-md font-bold shadow-xs select-none"
+                                  title={ticketCheck.message}
+                                >
+                                  <AlertTriangle size={12} className="text-red-600 shrink-0" />
+                                  <span>⚠️ {ticketCheck.message}</span>
+                                </div>
+                                {ticketCheck.suggestion && (
+                                  <div className="flex items-start gap-1.5 text-[10px] text-amber-900 bg-amber-50 border border-amber-300 px-2.5 py-1 rounded-md font-bold shadow-2xs select-none leading-snug">
+                                    <span>💡 {ticketCheck.suggestion}</span>
+                                  </div>
+                                )}
                               </div>
                             );
                           }

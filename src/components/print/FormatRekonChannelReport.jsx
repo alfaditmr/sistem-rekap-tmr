@@ -15,6 +15,7 @@ import {
   formatTanggalCetak,
   getActiveItemKey
 } from '../../utils/formatters';
+import { isHolidayOrWeekend } from '../../utils/transitValidation';
 
 // 21 Baris Standar STSU Hasil Retribusi Tiket & Parkir
 const STSU_ITEMS_DEF = [
@@ -126,8 +127,7 @@ export default function FormatRekonChannelReport({
   const dayData = allReports[reportDate] || {};
   const isWeekend = useMemo(() => {
     if (!reportDate) return false;
-    const dt = new Date(reportDate);
-    return dt.getDay() === 0 || dt.getDay() === 6;
+    return isHolidayOrWeekend(reportDate);
   }, [reportDate]);
 
   // Hanya gunakan metadata 3A & IWM asli yang sudah ditarik pada tanggal tersebut (tanpa data dummy)

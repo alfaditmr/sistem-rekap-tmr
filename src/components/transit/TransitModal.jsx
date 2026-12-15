@@ -317,6 +317,16 @@ export default function TransitModal({
                           </span>
                         )}
                       </div>
+                      {check.isValid && check.hasWarning && check.warningMessage && (
+                        <div className={`mt-1.5 inline-flex items-start gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold leading-snug ${
+                          check.isSoftInfo
+                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                            : 'bg-amber-50 text-amber-800 border border-amber-300'
+                        }`}>
+                          <AlertTriangle size={12} className={`${check.isSoftInfo ? 'text-blue-600' : 'text-amber-600'} shrink-0 mt-0.5`} />
+                          <span>{check.warningMessage}</span>
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-col sm:flex-row gap-2 shrink-0 items-center">

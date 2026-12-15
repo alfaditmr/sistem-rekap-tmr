@@ -135,6 +135,45 @@ export const TANGGAL_MERAH_DAN_CUTI_BERSAMA = {
   '2027-12-25': 'Hari Raya Natal'
 };
 
+// Penyimpanan runtime untuk override Tanggal Merah / Cuti Bersama kustom dari Master & Cloud Firestore
+// Struktur: { added: { 'YYYY-MM-DD': 'Nama Hari Libur' }, removed: { 'YYYY-MM-DD': true } }
+let _customHolidaysConfig = { added: {}, removed: {} };
+
+/**
+ * Menyelaraskan konfigurasi Tanggal Merah / Cuti Bersama (SKB 3 Menteri) kustom dari Master / Cloud Firestore.
+ */
+export const setCustomHolidaysConfig = (config) => {
+  if (!config || typeof config !== 'object') {
+    _customHolidaysConfig = { added: {}, removed: {} };
+    return;
+  }
+  const safeAdded = (config.added && typeof config.added === 'object') ? { ...config.added } : {};
+  const safeRemoved = (config.removed && typeof config.removed === 'object') ? { ...config.removed } : {};
+  _customHolidaysConfig = { added: safeAdded, removed: safeRemoved };
+};
+
+export const getCustomHolidaysConfig = () => ({
+  added: { ...(_customHolidaysConfig.added || {}) },
+  removed: { ...(_customHolidaysConfig.removed || {}) }
+});
+
+/**
+ * Mengembalikan peta efektif Tanggal Merah & Cuti Bersama (SKB 3 Menteri bawaan + tambahan/pengecualian admin).
+ */
+export const getEffectiveHolidaysMap = () => {
+  const effective = { ...TANGGAL_MERAH_DAN_CUTI_BERSAMA };
+  const removed = _customHolidaysConfig.removed || {};
+  Object.keys(removed).forEach((ymd) => {
+    if (removed[ymd]) delete effective[ymd];
+  });
+  const added = _customHolidaysConfig.added || {};
+  Object.keys(added).forEach((ymd) => {
+    const label = String(added[ymd] || '').trim();
+    if (ymd && label) effective[ymd] = label;
+  });
+  return effective;
+};
+
 /**
  * Mem-parsing string tanggal YYYY-MM-DD secara lokal tanpa pergeseran zona waktu UTC.
  */
@@ -149,14 +188,15 @@ export const parseLocalYMD = (dateStr) => {
 };
 
 /**
- * Mengecek apakah suatu tanggal merupakan Sabtu, Minggu, Tanggal Merah (Libur Nasional), atau Cuti Bersama.
- * Jika true -> tarif Pusat Primata Schmutzer adalah Rp 7.500 (Rombongan 25%: Rp 5.625).
- * Jika false (Hari Biasa / Hari Kerja) -> tarif Pusat Primata Schmutzer adalah Rp 6.000 (Rombongan 25%: Rp 4.500).
+ * Mengecek apakah suatu tanggal merupakan Sabtu, Minggu, Tanggal Merah (Libur Nasional), atau Cuti Bersama (SKB 3 Menteri).
+ * - Jika true (Sabtu, Minggu, atau Tanggal Merah/Cuti Bersama termasuk Senin–Jumat) -> tarif PPS Rp 7.500 (Rombongan 25%: Rp 5.625).
+ * - Jika false (Senin–Jumat tanggal hitam, termasuk Senin yang tetap buka karena kebijakan) -> tarif PPS Rp 6.000 (Rombongan 25%: Rp 4.500).
  */
 export const isHolidayOrWeekend = (dateStr) => {
   if (!dateStr) return false;
   const clean = String(dateStr).trim().slice(0, 10);
-  if (TANGGAL_MERAH_DAN_CUTI_BERSAMA[clean]) return true;
+  const holidaysMap = getEffectiveHolidaysMap();
+  if (holidaysMap[clean]) return true;
   const dt = parseLocalYMD(clean);
   if (!dt) return false;
   const day = dt.getDay();
@@ -167,17 +207,129 @@ export const isHolidayOrWeekend = (dateStr) => {
  * Mengembalikan detail status hari (apakah Hari Kerja Rp 6.000 atau Sabtu/Minggu/Tanggal Merah/Cuti Bersama Rp 7.500).
  */
 export const getHolidayOrWeekendInfo = (dateStr) => {
-  if (!dateStr) return { isLibur: false, reason: 'Hari Biasa / Hari Kerja' };
-  const clean = String(dateStr).trim().slice(0, 10);
-  if (TANGGAL_MERAH_DAN_CUTI_BERSAMA[clean]) {
-    return { isLibur: true, reason: TANGGAL_MERAH_DAN_CUTI_BERSAMA[clean] };
+  if (!dateStr) {
+    return {
+      isLibur: false,
+      isHolidayDate: false,
+      isWeekend: false,
+      isMonday: false,
+      holidayName: '',
+      reason: 'Hari Biasa / Hari Kerja'
+    };
   }
+  const clean = String(dateStr).trim().slice(0, 10);
   const dt = parseLocalYMD(clean);
-  if (!dt) return { isLibur: false, reason: 'Hari Biasa / Hari Kerja' };
-  const day = dt.getDay();
-  if (day === 0) return { isLibur: true, reason: 'Hari Minggu (Weekend)' };
-  if (day === 6) return { isLibur: true, reason: 'Hari Sabtu (Weekend)' };
-  return { isLibur: false, reason: 'Hari Biasa / Hari Kerja' };
+  const day = dt ? dt.getDay() : -1;
+  const isMonday = day === 1;
+  const isWeekend = day === 0 || day === 6;
+  const holidaysMap = getEffectiveHolidaysMap();
+  const holidayName = holidaysMap[clean] || '';
+  if (holidayName) {
+    return {
+      isLibur: true,
+      isHolidayDate: true,
+      isWeekend,
+      isMonday,
+      holidayName,
+      reason: holidayName
+    };
+  }
+  if (day === 0) {
+    return {
+      isLibur: true,
+      isHolidayDate: false,
+      isWeekend: true,
+      isMonday: false,
+      holidayName: '',
+      reason: 'Hari Minggu (Weekend)'
+    };
+  }
+  if (day === 6) {
+    return {
+      isLibur: true,
+      isHolidayDate: false,
+      isWeekend: true,
+      isMonday: false,
+      holidayName: '',
+      reason: 'Hari Sabtu (Weekend)'
+    };
+  }
+  if (isMonday) {
+    return {
+      isLibur: false,
+      isHolidayDate: false,
+      isWeekend: false,
+      isMonday: true,
+      holidayName: '',
+      reason: 'Senin Tanggal Hitam (Hari Biasa)'
+    };
+  }
+  return {
+    isLibur: false,
+    isHolidayDate: false,
+    isWeekend: false,
+    isMonday: false,
+    holidayName: '',
+    reason: 'Hari Biasa / Hari Kerja'
+  };
+};
+
+/**
+ * Menghasilkan saran alternatif jika nominal PPS tidak bulat pada tarif saat ini,
+ * namun bulat pada tarif pasangan PPS (6.000 <-> 7.500 atau 4.500 <-> 5.625).
+ */
+const buildPrimataAlternativeHint = ({ amount, unitPrice, isRombongan, unitText }) => {
+  const rateWd = isRombongan ? TARIF_STANDAR.ROMB_PRIMATA_WD : TARIF_STANDAR.PRIMATA_WD;
+  const rateWe = isRombongan ? TARIF_STANDAR.ROMB_PRIMATA_WE : TARIF_STANDAR.PRIMATA_WE;
+  if (unitPrice !== rateWd && unitPrice !== rateWe) return '';
+  const altPrice = unitPrice === rateWd ? rateWe : rateWd;
+  const altQty = amount / altPrice;
+  if (altQty > 0 && Math.abs(altQty - Math.round(altQty)) < 1e-4) {
+    const altLabel = altPrice === rateWe ? 'Hari Besar / Tanggal Merah' : 'Hari Biasa / Kerja';
+    return `Bulat di tarif ${altLabel} Rp ${altPrice.toLocaleString('id-ID')} (= ${Math.round(altQty).toLocaleString('id-ID')} ${unitText}). Cek apakah salah pos PPS!`;
+  }
+  return '';
+};
+
+/**
+ * Peringatan anti-salah pos & anti-jebakan kelipatan KPK (Rp 30.000 / Rp 22.500) untuk PPS.
+ * Tetap mengembalikan status isValid=true agar tidak memblokir input sah (misal tiket online H+),
+ * tetapi memberi penanda kuning agar petugas langsung mengecek kesesuaian tarif dengan hari kunjungan.
+ */
+const buildPrimataDateMismatchWarning = ({ targetDate, unitPrice, isRombongan, isOnlineChannel = false, amount = 0 }) => {
+  if (!targetDate || !String(targetDate).trim()) return { hasWarning: false, warningMessage: '', isSoftInfo: false };
+  const rateWd = isRombongan ? TARIF_STANDAR.ROMB_PRIMATA_WD : TARIF_STANDAR.PRIMATA_WD;
+  const rateWe = isRombongan ? TARIF_STANDAR.ROMB_PRIMATA_WE : TARIF_STANDAR.PRIMATA_WE;
+  if (unitPrice !== rateWd && unitPrice !== rateWe) return { hasWarning: false, warningMessage: '', isSoftInfo: false };
+
+  const info = getHolidayOrWeekendInfo(targetDate);
+  const rateIsLibur = unitPrice === rateWe;
+  if (info.isLibur === rateIsLibur) {
+    return { hasWarning: false, warningMessage: '', isSoftInfo: false };
+  }
+
+  const expectedRate = info.isLibur ? rateWe : rateWd;
+  const kpk = isRombongan ? 22500 : 30000;
+  const isAmbiguousKpk = amount > 0 && amount % kpk === 0;
+  const altQty = Math.round(amount / expectedRate);
+  const kpkNote = isAmbiguousKpk
+    ? ` (Kelipatan Rp ${kpk.toLocaleString('id-ID')}: juga bulat ${altQty.toLocaleString('id-ID')} org @ Rp ${expectedRate.toLocaleString('id-ID')})`
+    : '';
+
+  if (isOnlineChannel) {
+    return {
+      hasWarning: true,
+      isSoftInfo: true,
+      warningMessage: `Info Tiket H+: ${info.reason} berlaku tarif Rp ${expectedRate.toLocaleString('id-ID')}. Jika ini tiket kunjungan lintas hari (H+), abaikan.${kpkNote}`
+    };
+  }
+
+  const expectedPos = info.isLibur ? 'PPS Hari Besar' : 'PPS Hari Biasa';
+  return {
+    hasWarning: true,
+    isSoftInfo: false,
+    warningMessage: `Cek Pos PPS: ${info.reason} seharusnya tarif ${expectedPos} (Rp ${expectedRate.toLocaleString('id-ID')}), bukan Rp ${unitPrice.toLocaleString('id-ID')}.${kpkNote}`
+  };
 };
 
 const PRIMATA_LIBUR_REGEX = /\bwe\b|weekend|holiday|libur|besar|sabtu|minggu|tanggal\s*merah|cuti\s*bersama/i;
@@ -449,6 +601,7 @@ export const checkTransitItemTarif = (item, categories = [], targetDate = '') =>
       : (isPerahu || isKereta ? 'keliling' : (isRombongan ? 'org (Diskon 25%)' : 'orang'));
 
     let hPlusSuffix = '';
+    let warningObj = { hasWarning: false, warningMessage: '', isSoftInfo: false };
     if (isPrimata && targetDate && String(targetDate).trim()) {
       const dateIsLibur = isHolidayOrWeekend(targetDate);
       const rateIsLibur = unitPrice === TARIF_STANDAR.PRIMATA_WE || unitPrice === TARIF_STANDAR.ROMB_PRIMATA_WE;
@@ -457,6 +610,15 @@ export const checkTransitItemTarif = (item, categories = [], targetDate = '') =>
       } else if (!dateIsLibur && rateIsLibur && apiQty > 0) {
         hPlusSuffix = ' (Tiket Weekend / H+)';
       }
+      if (!apiQty) {
+        warningObj = buildPrimataDateMismatchWarning({
+          targetDate,
+          unitPrice,
+          isRombongan,
+          isOnlineChannel: /online|merchant/i.test(`${catName} ${apiName}`),
+          amount
+        });
+      }
     }
 
     return {
@@ -464,16 +626,26 @@ export const checkTransitItemTarif = (item, categories = [], targetDate = '') =>
       unitPrice,
       qty: roundedQty,
       unitLabel,
+      hasWarning: warningObj.hasWarning,
+      isSoftInfo: warningObj.isSoftInfo,
+      warningMessage: warningObj.warningMessage,
       label: `${roundedQty.toLocaleString('id-ID')} ${unitText} @ Rp ${unitPrice.toLocaleString('id-ID')}${hPlusSuffix}`
     };
   } else {
     const formattedQty = (amount / unitPrice).toFixed(2).replace('.', ',');
+    const unitText = (isMotor || isSepeda || isGol1 || isGol2 || isGol3)
+      ? 'kendaraan'
+      : (isPerahu || isKereta ? 'keliling' : (isRombongan ? 'org (Diskon 25%)' : 'orang'));
+    const suggestion = isPrimata
+      ? buildPrimataAlternativeHint({ amount, unitPrice, isRombongan, unitText })
+      : '';
     return {
       isValid: false,
       unitPrice,
       qty,
       unitLabel,
-      message: `Tidak Bulat: Rp ${amount.toLocaleString('id-ID')} / Rp ${unitPrice.toLocaleString('id-ID')} = ${formattedQty} (Sisa Rp ${remainder.toLocaleString('id-ID')})`
+      suggestion,
+      message: `Tidak Bulat: Rp ${amount.toLocaleString('id-ID')} / Rp ${unitPrice.toLocaleString('id-ID')} = ${formattedQty} (Sisa Rp ${remainder.toLocaleString('id-ID')})${suggestion ? ` • 💡 ${suggestion}` : ''}`
     };
   }
 };
@@ -754,7 +926,19 @@ export const checkTicketItemTarif = (item, group = {}, rawAmount = 0, targetDate
     ? 'kendaraan'
     : (isPerahu || isKereta ? 'keliling' : (isRombongan ? 'org (Diskon 25%)' : 'orang'));
 
+  const effectiveTicketDate = targetDate || group.validDate || group.itemDate || '';
+
   if (isInteger && roundedQty > 0) {
+    const warningObj = isPrimata
+      ? buildPrimataDateMismatchWarning({
+          targetDate: effectiveTicketDate,
+          unitPrice,
+          isRombongan,
+          isOnlineChannel: /online|merchant/i.test(groupName),
+          amount
+        })
+      : { hasWarning: false, warningMessage: '', isSoftInfo: false };
+
     return {
       hasCheck: true,
       isValid: true,
@@ -762,12 +946,18 @@ export const checkTicketItemTarif = (item, group = {}, rawAmount = 0, targetDate
       qty: roundedQty,
       unitLabel,
       unitText,
+      hasWarning: warningObj.hasWarning,
+      isSoftInfo: warningObj.isSoftInfo,
+      warningMessage: warningObj.warningMessage,
       label: `${roundedQty.toLocaleString('id-ID')} ${unitText} @ Rp ${unitPrice.toLocaleString('id-ID')}`,
       message: '',
       remainder: 0
     };
   } else {
     const formattedQty = (amount / unitPrice).toFixed(2).replace('.', ',');
+    const suggestion = isPrimata
+      ? buildPrimataAlternativeHint({ amount, unitPrice, isRombongan, unitText })
+      : '';
     return {
       hasCheck: true,
       isValid: false,
@@ -775,6 +965,7 @@ export const checkTicketItemTarif = (item, group = {}, rawAmount = 0, targetDate
       qty,
       unitLabel,
       unitText,
+      suggestion,
       label: '',
       message: `Pecahan: Rp ${amount.toLocaleString('id-ID')} / Rp ${unitPrice.toLocaleString('id-ID')} = ${formattedQty} (Sisa Rp ${remainder.toLocaleString('id-ID')})`,
       remainder
