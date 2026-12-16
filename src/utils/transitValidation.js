@@ -618,7 +618,7 @@ export const checkTransitItemTarif = (item, categories = [], targetDate = '') =>
           targetDate,
           unitPrice,
           isRombongan,
-          isOnlineChannel: /online|merchant/i.test(`${catName} ${apiName}`),
+          isOnlineChannel: /online|merchant/i.test(`${cat?.name || ''} ${apiName}`),
           amount
         });
       }
