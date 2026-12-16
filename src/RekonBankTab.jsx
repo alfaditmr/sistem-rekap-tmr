@@ -1325,42 +1325,42 @@ export default function RekonBankTab({
     }
   };
 
+  const isFasilitasCat = (cat, catName) => {
+    return Boolean((cat && cat.id === 'cat_1') || /fasilitas/i.test(cat?.name || catName || ''));
+  };
+
+  const getItemPosFromCatAndItem = (cat, itemId, fallbackItemName = '') => {
+    if (cat && Array.isArray(cat.items) && itemId && itemId !== 'direct') {
+      const found = cat.items.find(i => String(i.id) === String(itemId));
+      if (found && found.name) return found.name;
+    }
+    return fallbackItemName || '';
+  };
+
+  const resolveItemPosFromKey = (itemKey) => {
+    if (!itemKey || typeof itemKey !== 'string') return null;
+    for (const cat of categories) {
+      if (itemKey === cat.id || itemKey.startsWith(cat.id + '_')) {
+        const rest = itemKey.slice(cat.id.length + 1);
+        let subItem = null;
+        if (Array.isArray(cat.items)) {
+          const sortedItems = [...cat.items].sort((a, b) => String(b.id).length - String(a.id).length);
+          subItem = sortedItems.find(i => rest === i.id || rest.startsWith(i.id + '_'));
+        }
+        return {
+          cat,
+          catName: cat.name,
+          itemPos: (subItem && subItem.id !== 'direct') ? subItem.name : ''
+        };
+      }
+    }
+    return null;
+  };
+
   // 🔴 RENDER BADGE PASANGAN (MENAMPILKAN KATEGORI & ITEM POS KHUSUS PEMAKAIAN FASILITAS TMR)
   const renderMatchedBadge = (row) => {
     let dynamicName = row.linkedTo?.groupName;
     const matchedDetails = [];
-
-    const isFasilitasCat = (cat, catName) => {
-      return Boolean((cat && cat.id === 'cat_1') || /fasilitas/i.test(cat?.name || catName || ''));
-    };
-
-    const getItemPosFromCatAndItem = (cat, itemId, fallbackItemName = '') => {
-      if (cat && Array.isArray(cat.items) && itemId && itemId !== 'direct') {
-        const found = cat.items.find(i => String(i.id) === String(itemId));
-        if (found && found.name) return found.name;
-      }
-      return fallbackItemName || '';
-    };
-
-    const resolveItemPosFromKey = (itemKey) => {
-      if (!itemKey || typeof itemKey !== 'string') return null;
-      for (const cat of categories) {
-        if (itemKey === cat.id || itemKey.startsWith(cat.id + '_')) {
-          const rest = itemKey.slice(cat.id.length + 1);
-          let subItem = null;
-          if (Array.isArray(cat.items)) {
-            const sortedItems = [...cat.items].sort((a, b) => String(b.id).length - String(a.id).length);
-            subItem = sortedItems.find(i => rest === i.id || rest.startsWith(i.id + '_'));
-          }
-          return {
-            cat,
-            catName: cat.name,
-            itemPos: (subItem && subItem.id !== 'direct') ? subItem.name : ''
-          };
-        }
-      }
-      return null;
-    };
 
     // 1. Jika baris mutasi berstatus 'linked' dengan target grup gabungan (>1 kategori / lintas tanggal)
     if (row.status === 'linked' && Array.isArray(row.linkedTo?.items) && row.linkedTo.items.length > 0) {
@@ -2260,7 +2260,12 @@ export default function RekonBankTab({
                 return (
                   <div 
                     key={d.dateStr}
-                    onClick={() => setSelectedDate(d.dateStr)}
+                    onClick={() => {
+                      setSelectedDate(d.dateStr);
+                      if (dateStatusFilter === 'pending' && d.pendingCount === 0 && d.pairedCount > 0) {
+                        setDateStatusFilter('all');
+                      }
+                    }}
                     className={`min-h-[85px] sm:min-h-[105px] p-2 rounded-xl border transition-all cursor-pointer flex flex-col justify-between select-none ${
                       isSelected
                         ? 'border-blue-600 bg-blue-50/80 shadow-md ring-2 ring-blue-500/30'
