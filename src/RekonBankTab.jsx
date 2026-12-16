@@ -1664,81 +1664,163 @@ export default function RekonBankTab({
 
     if (uniqueDetails.length === 0 && !row.proofUrl && !row.transferProof) return null;
 
+    const isProofExpectedCat = (catLabel = '') =>
+      /fasilitas|promo|pemasaran|sewa|listrik|shooting|syuting|satwa\s*jinak|juru\s*foto/i.test(String(catLabel || ''));
+    const rowNoteText = String(row.transferProof || '').trim();
+    const noteSaysNoProof = /belum\s+ada\s+bukti|tanpa\s+bukti|tidak\s+ada\s+bukti|belum\s+upload/i.test(rowNoteText);
+    const isInputBaruMatched = row.status === 'matched' || Boolean(row.isFromInputBaru) || (Array.isArray(row.inputBaruAllocations) && row.inputBaruAllocations.length > 0);
+
+    const detailItemsWithProof = uniqueDetails.map((detail) => {
+      const refId = row.apiRefId || detail.apiRefId;
+      const apiItem = refId
+        ? (apiData.find(a => String(a.id) === String(refId)) || cachedApiById.get(String(refId)) || null)
+        : null;
+      // PENTING: Prioritas Utama adalah bukti mutasi baris ini (row.proofUrl atau row.linkedTo.proofUrl)
+      // agar jika data API kosong/dibersihkan atau ada transaksi lain, bukti mutasi ini TETAP MENETAP & TIDAK BERUBAH!
+      // Jika admin secara eksplisit mengosongkan link bukti (manualProofCleared), jangan tarik ulang dari fallback API.
+      const activeProof = row.manualProofCleared
+        ? (row.proofUrl || '')
+        : (row.proofUrl || row.linkedTo?.proofUrl || detail.proofUrl || apiItem?.buktiTransferUrl || apiItem?.buktiTransferDocUrl || apiItem?.pksDriveUrl || (row.transferProof && (row.transferProof.startsWith('http') || row.transferProof.startsWith('data:')) ? row.transferProof : ''));
+      const missingProofForDetail = !activeProof && (noteSaysNoProof || (isInputBaruMatched && isProofExpectedCat(detail.name)));
+      return { detail, activeProof, missingProofForDetail };
+    });
+
+    const anyMissingProof = detailItemsWithProof.some(d => d.missingProofForDetail);
+
     return (
-      <div className="text-xs text-indigo-700 bg-indigo-50/80 px-3.5 py-2.5 rounded-xl border border-indigo-100 font-medium flex flex-col gap-1.5 min-w-[210px] shadow-2xs">
-        <span className="text-[11px] text-gray-500 font-normal">Telah dipasangkan dengan:</span>
-        {uniqueDetails.map((detail, idx) => {
-          const refId = row.apiRefId || detail.apiRefId;
-          const apiItem = refId
-            ? (apiData.find(a => String(a.id) === String(refId)) || cachedApiById.get(String(refId)) || null)
-            : null;
-          // PENTING: Prioritas Utama adalah bukti mutasi baris ini (row.proofUrl atau row.linkedTo.proofUrl)
-          // agar jika data API kosong/dibersihkan atau ada transaksi lain, bukti mutasi ini TETAP MENETAP & TIDAK BERUBAH!
-          // Jika admin secara eksplisit mengosongkan link bukti (manualProofCleared), jangan tarik ulang dari fallback API.
-          const activeProof = row.manualProofCleared
-            ? (row.proofUrl || '')
-            : (row.proofUrl || row.linkedTo?.proofUrl || detail.proofUrl || apiItem?.buktiTransferUrl || apiItem?.buktiTransferDocUrl || apiItem?.pksDriveUrl || (row.transferProof && (row.transferProof.startsWith('http') || row.transferProof.startsWith('data:')) ? row.transferProof : ''));
-          return (
-            <div key={idx} className="flex flex-col gap-1">
-              <span className="font-bold text-indigo-900 leading-snug">
-                [{detail.date}] {detail.name}
+      <div className={`text-xs px-3.5 py-2.5 rounded-xl border font-medium flex flex-col gap-1.5 min-w-[210px] shadow-2xs ${
+        anyMissingProof
+          ? 'text-amber-900 bg-amber-50/95 border-amber-300'
+          : 'text-indigo-700 bg-indigo-50/80 border-indigo-100'
+      }`}>
+        <span className={`text-[11px] font-normal ${anyMissingProof ? 'text-amber-800' : 'text-gray-500'}`}>Telah dipasangkan dengan:</span>
+        {detailItemsWithProof.map(({ detail, activeProof, missingProofForDetail }, idx) => (
+          <div key={idx} className="flex flex-col gap-1">
+            <span className={`font-bold leading-snug ${anyMissingProof ? 'text-amber-950' : 'text-indigo-900'}`}>
+              [{detail.date}] {detail.name}
+            </span>
+            {detail.itemPosList && detail.itemPosList.length > 0 && (
+              <div className="flex flex-col gap-0.5">
+                {detail.itemPosList.map((posName, pIdx) => (
+                  <span
+                    key={pIdx}
+                    className={`text-[11px] font-bold bg-white/90 border px-2 py-0.5 rounded-md w-fit leading-tight shadow-2xs ${
+                      anyMissingProof
+                        ? 'text-amber-900 border-amber-300'
+                        : 'text-indigo-700 border-indigo-200'
+                    }`}
+                  >
+                    Item POS: {posName}
+                  </span>
+                ))}
+              </div>
+            )}
+            {activeProof ? (
+              <button 
+                type="button" 
+                onClick={(e) => handleViewProof(e, activeProof)}
+                className="text-[11px] text-indigo-700 hover:text-indigo-900 font-black bg-white hover:bg-indigo-100 border border-indigo-200 px-2.5 py-1 rounded-lg flex items-center gap-1.5 w-fit shadow-2xs transition-colors mt-0.5"
+                title="Klik untuk melihat bukti transfer"
+              >
+                <LinkIcon size={12} className="text-indigo-600"/> Lihat Bukti Transfer
+              </button>
+            ) : missingProofForDetail ? (
+              <span
+                className="text-[11px] text-amber-900 font-black bg-amber-100 border border-amber-300 px-2.5 py-1 rounded-lg inline-flex items-center gap-1.5 w-fit shadow-2xs mt-0.5"
+                title="Mutasi sudah diinput ke laporan namun belum memiliki link bukti transfer"
+              >
+                <AlertCircle size={12} className="text-amber-700 shrink-0"/> Belum Ada Bukti Transfer
               </span>
-              {detail.itemPosList && detail.itemPosList.length > 0 && (
-                <div className="flex flex-col gap-0.5">
-                  {detail.itemPosList.map((posName, pIdx) => (
-                    <span
-                      key={pIdx}
-                      className="text-[11px] font-bold text-indigo-700 bg-white/90 border border-indigo-200 px-2 py-0.5 rounded-md w-fit leading-tight shadow-2xs"
-                    >
-                      Item POS: {posName}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {activeProof && (
-                <button 
-                  type="button" 
-                  onClick={(e) => handleViewProof(e, activeProof)}
-                  className="text-[11px] text-indigo-700 hover:text-indigo-900 font-black bg-white hover:bg-indigo-100 border border-indigo-200 px-2.5 py-1 rounded-lg flex items-center gap-1.5 w-fit shadow-2xs transition-colors mt-0.5"
-                  title="Klik untuk melihat bukti transfer"
-                >
-                  <LinkIcon size={12} className="text-indigo-600"/> Lihat Bukti Transfer
-                </button>
-              )}
-            </div>
-          );
-        })}
+            ) : null}
+          </div>
+        ))}
       </div>
     );
+  };
+
+  // Cek apakah baris mutasi yang sudah dipasangkan / diinput belum memiliki bukti transfer
+  const isRowMatchedWithoutProof = (row) => {
+    const isPaired = row.status === 'matched' || row.status === 'linked' || !!row.matchedTo || !!row.linkedTo;
+    if (!isPaired) return false;
+    const refId = row.apiRefId;
+    const apiItem = refId
+      ? (apiData.find(a => String(a.id) === String(refId)) || cachedApiById.get(String(refId)) || null)
+      : null;
+    const hasProof = Boolean(
+      !row.manualProofCleared && (
+        row.proofUrl ||
+        row.linkedTo?.proofUrl ||
+        apiItem?.buktiTransferUrl ||
+        apiItem?.buktiTransferDocUrl ||
+        apiItem?.pksDriveUrl ||
+        (row.transferProof && (row.transferProof.startsWith('http') || row.transferProof.startsWith('data:')))
+      )
+    );
+    if (hasProof) return false;
+    const noteText = String(row.transferProof || '').trim();
+    if (/belum\s+ada\s+bukti|tanpa\s+bukti|tidak\s+ada\s+bukti|belum\s+upload/i.test(noteText)) return true;
+    const isInputBaruMatched = row.status === 'matched' || Boolean(row.isFromInputBaru) || (Array.isArray(row.inputBaruAllocations) && row.inputBaruAllocations.length > 0);
+    if (!isInputBaruMatched) return false;
+    const targetText = `${row.matchedTo || ''} ${row.linkedTo?.groupName || ''}`;
+    if (/fasilitas|promo|pemasaran|sewa|listrik|shooting|syuting|satwa\s*jinak|juru\s*foto/i.test(targetText)) return true;
+    if (Array.isArray(row.inputBaruAllocations) && row.inputBaruAllocations.some(a => {
+      const res = resolveItemPosFromKey(a?.itemKey);
+      return /fasilitas|promo|pemasaran|sewa|listrik|shooting|syuting|satwa\s*jinak|juru\s*foto/i.test(res?.catName || '');
+    })) return true;
+    return false;
   };
 
   // Render Card Baris Mutasi
   const renderMutationCard = (row) => {
     const isPaired = row.status === 'matched' || row.status === 'linked' || !!row.matchedTo || !!row.linkedTo;
     const isRowLocked = isRowClosed(row);
+    const isMissingProof = isRowMatchedWithoutProof(row);
     return (
-      <div key={row.id} className="flex flex-col md:flex-row md:items-center justify-between p-4 sm:p-5 border-b border-gray-100 hover:bg-blue-50/30 transition-colors last:border-b-0 gap-4">
+      <div
+        key={row.id}
+        className={`flex flex-col md:flex-row md:items-center justify-between p-4 sm:p-5 border-b border-gray-100 transition-colors last:border-b-0 gap-4 ${
+          isMissingProof
+            ? 'bg-amber-50/75 border-l-4 border-l-amber-400 hover:bg-amber-50'
+            : 'hover:bg-blue-50/30'
+        }`}
+      >
         <div className="flex-1 min-w-0 pr-2">
           <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-            {isPaired 
-              ? <span className="bg-emerald-100 text-emerald-800 text-xs font-black px-2.5 py-0.5 rounded-md flex items-center gap-1 w-max shadow-2xs border border-emerald-200">
+            {isPaired ? (
+              isMissingProof ? (
+                <span className="bg-amber-100 text-amber-900 text-xs font-black px-2.5 py-0.5 rounded-md flex items-center gap-1 w-max shadow-2xs border border-amber-300">
+                  <AlertCircle size={12} className="text-amber-700"/> Sudah Dipasangkan • Belum Ada Bukti
+                </span>
+              ) : (
+                <span className="bg-emerald-100 text-emerald-800 text-xs font-black px-2.5 py-0.5 rounded-md flex items-center gap-1 w-max shadow-2xs border border-emerald-200">
                   <CheckCircle size={12}/> {row.status === 'linked' ? 'Sudah Dipasangkan (Linked)' : 'Sudah Dipasangkan (Matched)'}
                 </span>
-              : <span className="bg-amber-100 text-amber-800 text-xs font-black px-2.5 py-0.5 rounded-md w-max inline-flex items-center gap-1 shadow-2xs border border-amber-200">
-                  <AlertCircle size={12}/> Belum Dipasangkan (Pending)
-                </span>}
+              )
+            ) : (
+              <span className="bg-amber-100 text-amber-800 text-xs font-black px-2.5 py-0.5 rounded-md w-max inline-flex items-center gap-1 shadow-2xs border border-amber-200">
+                <AlertCircle size={12}/> Belum Dipasangkan (Pending)
+              </span>
+            )}
             <span className="text-xs text-gray-500 font-medium">{row.date}</span>
           </div>
-          <div className={`font-semibold text-sm leading-snug ${isPaired ? 'text-gray-800' : 'text-gray-900'}`}>{row.description}</div>
-          {row.transferProof && (
-            <div className="mt-1.5 text-[11px] text-blue-800 bg-blue-50 px-2.5 py-1.5 rounded-lg inline-block border border-blue-100 font-medium whitespace-pre-wrap">
+          <div className={`font-semibold text-sm leading-snug ${isMissingProof ? 'text-amber-950 font-bold' : isPaired ? 'text-gray-800' : 'text-gray-900'}`}>{row.description}</div>
+          {row.transferProof ? (
+            <div className={`mt-1.5 text-[11px] px-2.5 py-1.5 rounded-lg inline-block border font-semibold whitespace-pre-wrap ${
+              isMissingProof
+                ? 'text-amber-900 bg-amber-100/90 border-amber-300'
+                : 'text-blue-800 bg-blue-50 border-blue-100 font-medium'
+            }`}>
               Keterangan: {row.transferProof}
             </div>
-          )}
+          ) : isMissingProof ? (
+            <div className="mt-1.5 text-[11px] text-amber-900 bg-amber-100/90 px-2.5 py-1.5 rounded-lg inline-block border border-amber-300 font-semibold">
+              Keterangan: Belum Ada Bukti Transfer
+            </div>
+          ) : null}
         </div>
         <div className="text-left md:text-right shrink-0 md:mr-4">
           <div className="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-0.5">Nominal Bank</div>
-          <div className={`font-black text-lg ${isPaired ? 'text-emerald-700' : 'text-blue-900'}`}>Rp {formatRp(row.amount)}</div>
+          <div className={`font-black text-lg ${isMissingProof ? 'text-amber-800' : isPaired ? 'text-emerald-700' : 'text-blue-900'}`}>Rp {formatRp(row.amount)}</div>
         </div>
         <div className="shrink-0 flex items-center flex-wrap gap-2">
           {!isPaired && (

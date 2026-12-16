@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   CloudDownload,
   Plus,
@@ -90,6 +90,7 @@ export default function InputHarianTab({
   closedMonths = {},
   closedInfo = null,
   allReports = {},
+  bankRows = [],
   categories = [],
   activeTypeKey = 'utama',
   onFocusReconItem,
@@ -102,6 +103,18 @@ export default function InputHarianTab({
     defaultApplyGroup: false
   });
   const [highlightedKey, setHighlightedKey] = useState('');
+
+  // Indeks O(1) mutasi bank untuk mengecek status bukti transfer & keterangan di Rincian Transaksi
+  const bankRowById = useMemo(() => {
+    const map = new Map();
+    if (Array.isArray(bankRows)) {
+      for (let i = 0; i < bankRows.length; i++) {
+        const r = bankRows[i];
+        if (r && r.id) map.set(r.id, r);
+      }
+    }
+    return map;
+  }, [bankRows]);
 
   if (activeTab !== 'input') return null;
 
@@ -914,53 +927,111 @@ export default function InputHarianTab({
                           )}
 
                           {/* DETAIL TRANSAKSI / ASAL DATA MUTASI (NON-PRINTED) */}
-                          {Array.isArray(item.bankAllocations) && item.bankAllocations.length >= 1 && (
-                            <div className="mt-2.5 p-2.5 bg-indigo-50/70 border border-indigo-100 rounded-xl print:hidden text-xs space-y-1.5 shadow-2xs w-full">
-                              <div className="text-[10px] font-black uppercase tracking-wider text-indigo-700 flex items-center gap-1">
-                                <Layers size={11} className="text-indigo-600" /> Rincian Transaksi ({item.bankAllocations.length} Mutasi):
-                              </div>
-                              <div className="space-y-1">
-                                {item.bankAllocations.map((alloc, aIdx) => (
-                                  <div key={aIdx} className="flex items-center justify-between text-slate-700 font-medium py-0.5 border-b border-indigo-100/60 last:border-0 group/alloc">
-                                    <span className="truncate pr-2 text-[11px] font-semibold text-slate-800" title={alloc.desc || alloc.tenant || (alloc.bankDate ? `Mutasi ${alloc.bankDate}` : '')}>
-                                      • {alloc.desc || alloc.tenant || (alloc.bankDate ? `Mutasi (${alloc.bankDate})` : `Transaksi ${aIdx + 1}`)}
-                                    </span>
-                                    <div className="flex items-center gap-2 shrink-0">
-                                      {(() => {
-                                        const allocCheck = checkTicketItemTarif(item, group, alloc.amount, alloc.bankDate || group.validDate || group.itemDate || reportDate);
-                                        if (allocCheck.hasCheck && allocCheck.isValid) {
-                                          return (
-                                            <span className="text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded font-bold" title={allocCheck.label}>
-                                              {allocCheck.qty} {allocCheck.unitText.startsWith('org') ? 'org' : 'unit'}
-                                            </span>
-                                          );
-                                        }
-                                        return null;
-                                      })()}
-                                      <span className="font-black text-indigo-900 text-xs">
-                                        Rp {formatRp(alloc.amount)}
-                                      </span>
-                                      {!isMonthClosed && handleUnlinkAllocation && (
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            const label = alloc.desc || alloc.tenant || `Transaksi ${aIdx + 1}`;
-                                            if (window.confirm(`Lepaskan transaksi "${label}" sebesar Rp ${formatRp(alloc.amount)} dari item ini?\n\nNominal item akan dikurangi Rp ${formatRp(alloc.amount)} dan mutasi bank terkait akan dikembalikan ke status 'pending'.`)) {
-                                              handleUnlinkAllocation(group, item, alloc, aIdx);
-                                            }
-                                          }}
-                                          className="text-[10px] font-bold text-red-600 hover:text-white hover:bg-red-600 px-1.5 py-0.5 rounded border border-red-200 hover:border-red-600 transition-all cursor-pointer bg-red-50/80"
-                                          title="Lepaskan transaksi ini saja"
-                                        >
-                                          Lepas
-                                        </button>
-                                      )}
-                                    </div>
+                          {Array.isArray(item.bankAllocations) && item.bankAllocations.length >= 1 && (() => {
+                            const isProofExpectedCat = /fasilitas|promo|pemasaran|sewa|listrik|shooting|syuting|satwa\s*jinak|juru\s*foto/i.test(String(group.name || ''));
+                            const allocMetaList = item.bankAllocations.map((alloc) => {
+                              const linkedRow = alloc?.bankRowId ? bankRowById.get(alloc.bankRowId) : null;
+                              const rowNote = String(linkedRow?.transferProof || '').trim();
+                              const hasProof = Boolean(
+                                !linkedRow?.manualProofCleared && (
+                                  alloc?.proofUrl ||
+                                  linkedRow?.proofUrl ||
+                                  linkedRow?.linkedTo?.proofUrl ||
+                                  (rowNote && (rowNote.startsWith('http') || rowNote.startsWith('data:')))
+                                )
+                              );
+                              const noteSaysNoProof = /belum\s+ada\s+bukti|tanpa\s+bukti|tidak\s+ada\s+bukti|belum\s+upload/i.test(rowNote);
+                              const isMissingProof = !hasProof && (isProofExpectedCat || noteSaysNoProof);
+                              const extraNote = rowNote && !/^belum\s+ada\s+bukti(\s+transfer)?$/i.test(rowNote) ? rowNote : '';
+                              return { alloc, isMissingProof, rowNote, extraNote };
+                            });
+                            const missingProofCount = allocMetaList.filter((m) => m.isMissingProof).length;
+
+                            return (
+                              <div className={`mt-2.5 p-2.5 rounded-xl print:hidden text-xs space-y-1.5 shadow-2xs w-full border ${
+                                missingProofCount > 0
+                                  ? 'bg-amber-50/40 border-amber-200'
+                                  : 'bg-indigo-50/70 border-indigo-100'
+                              }`}>
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <div className="text-[10px] font-black uppercase tracking-wider text-indigo-700 flex items-center gap-1">
+                                    <Layers size={11} className="text-indigo-600" /> Rincian Transaksi ({item.bankAllocations.length} Mutasi):
                                   </div>
-                                ))}
+                                  {missingProofCount > 0 && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-black text-amber-800 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full">
+                                      <AlertTriangle size={10} className="text-amber-600 shrink-0" />
+                                      <span>{missingProofCount} Belum Ada Bukti Transfer</span>
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="space-y-1">
+                                  {allocMetaList.map(({ alloc, isMissingProof, rowNote, extraNote }, aIdx) => (
+                                    <div
+                                      key={aIdx}
+                                      className={`flex items-center justify-between font-medium group/alloc transition-colors ${
+                                        isMissingProof
+                                          ? 'bg-amber-100/80 border border-amber-300 rounded-lg px-2 py-1.5 text-amber-950 shadow-2xs'
+                                          : 'text-slate-700 py-0.5 border-b border-indigo-100/60 last:border-0'
+                                      }`}
+                                    >
+                                      <div className="min-w-0 pr-2 flex flex-col gap-0.5">
+                                        <span
+                                          className={`truncate text-[11px] ${isMissingProof ? 'font-bold text-amber-950' : 'font-semibold text-slate-800'}`}
+                                          title={alloc.desc || alloc.tenant || (alloc.bankDate ? `Mutasi ${alloc.bankDate}` : '')}
+                                        >
+                                          • {alloc.desc || alloc.tenant || (alloc.bankDate ? `Mutasi (${alloc.bankDate})` : `Transaksi ${aIdx + 1}`)}
+                                        </span>
+                                        {isMissingProof && (
+                                          <div className="flex flex-wrap items-center gap-1">
+                                            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-amber-900 bg-white/90 border border-amber-300 px-1.5 py-0.5 rounded w-fit">
+                                              <AlertTriangle size={10} className="text-amber-600 shrink-0" />
+                                              <span>Belum Ada Bukti Transfer</span>
+                                            </span>
+                                            {extraNote && (
+                                              <span className="text-[10px] font-semibold text-amber-900/90 truncate" title={rowNote}>
+                                                ({extraNote})
+                                              </span>
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                      <div className="flex items-center gap-2 shrink-0">
+                                        {(() => {
+                                          const allocCheck = checkTicketItemTarif(item, group, alloc.amount, alloc.bankDate || group.validDate || group.itemDate || reportDate);
+                                          if (allocCheck.hasCheck && allocCheck.isValid) {
+                                            return (
+                                              <span className="text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded font-bold" title={allocCheck.label}>
+                                                {allocCheck.qty} {allocCheck.unitText.startsWith('org') ? 'org' : 'unit'}
+                                              </span>
+                                            );
+                                          }
+                                          return null;
+                                        })()}
+                                        <span className={`font-black text-xs ${isMissingProof ? 'text-amber-900' : 'text-indigo-900'}`}>
+                                          Rp {formatRp(alloc.amount)}
+                                        </span>
+                                        {!isMonthClosed && handleUnlinkAllocation && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const label = alloc.desc || alloc.tenant || `Transaksi ${aIdx + 1}`;
+                                              if (window.confirm(`Lepaskan transaksi "${label}" sebesar Rp ${formatRp(alloc.amount)} dari item ini?\n\nNominal item akan dikurangi Rp ${formatRp(alloc.amount)} dan mutasi bank terkait akan dikembalikan ke status 'pending'.`)) {
+                                                handleUnlinkAllocation(group, item, alloc, aIdx);
+                                              }
+                                            }}
+                                            className="text-[10px] font-bold text-red-600 hover:text-white hover:bg-red-600 px-1.5 py-0.5 rounded border border-red-200 hover:border-red-600 transition-all cursor-pointer bg-red-50/80"
+                                            title="Lepaskan transaksi ini saja"
+                                          >
+                                            Lepas
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
                               </div>
-                            </div>
-                          )}
+                            );
+                          })()}
                         </div>
                       </div>
                       <div className="relative w-full sm:w-1/2 md:w-2/5 shrink-0 mt-2 sm:mt-0 flex flex-col items-end">

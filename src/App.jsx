@@ -5468,6 +5468,7 @@ export default function App() {
                   closedMonths={closedMonths}
                   closedInfo={(closedMonths || {})[getPartitionMonth(reportDate)]}
                   allReports={allReports}
+                  bankRows={bankRows}
                   categories={categories}
                   activeTypeKey={activeTypeKey}
                   onFocusReconItem={(entry) => {
