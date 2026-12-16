@@ -192,11 +192,20 @@ const getTooltipSourceRank = (sourceName = '') => {
 };
 
 /**
- * Tooltip hover rincian sumber dana di pratinjau rekapitulasi Excel
+ * Tooltip hover rincian sumber dana di pratinjau rekapitulasi Excel.
+ * Mendukung meta opsional { dateLabel, itemLabel } agar tanggal dan jenis pendapatan
+ * tetap terlihat saat tabel digeser horizontal/vertikal.
  */
-export const formatDetailsTooltip = (total, detailsObj = {}) => {
-  if (total === 0) return "Tidak ada transaksi";
-  let str = `Total Digabungkan: Rp ${formatRp(total)}\n\nRincian Sumber:\n`;
+export const formatDetailsTooltip = (total, detailsObj = {}, meta = {}) => {
+  const headerLines = [];
+  if (meta && meta.dateLabel) headerLines.push(`Tanggal: ${meta.dateLabel}`);
+  if (meta && meta.itemLabel) headerLines.push(`Pendapatan: ${meta.itemLabel}`);
+  const headerPrefix = headerLines.length > 0 ? `${headerLines.join('\n')}\n` : '';
+
+  if (total === 0) {
+    return `${headerPrefix}Tidak ada transaksi`.trim();
+  }
+  let str = `${headerPrefix}Total Digabungkan: Rp ${formatRp(total)}\n\nRincian Sumber:\n`;
   const sortedEntries = Object.entries(detailsObj)
     .map((entry, idx) => ({ entry, idx, rank: getTooltipSourceRank(entry[0]) }))
     .sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.idx - b.idx))

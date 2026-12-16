@@ -1748,6 +1748,18 @@ export default function RekapExcelTab({
                 grandTotalPerDay
               } = activeReportData || generateExcelData();
 
+              const [repYearStr, repMonthStr] = String(safeReportMonth || '').split('-');
+              const repYearNum = parseInt(repYearStr, 10) || new Date().getFullYear();
+              const repMonthNum = parseInt(repMonthStr, 10) || (new Date().getMonth() + 1);
+              const indoDaysFull = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+              const indoMonthsFull = ['', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+              const monthTitleLabel = `${indoMonthsFull[repMonthNum] || repMonthStr} ${repYearNum}`;
+              const formatColDateLabel = (dayNum) => {
+                const dt = new Date(repYearNum, repMonthNum - 1, dayNum);
+                const dayName = indoDaysFull[dt.getDay()] || '';
+                return `${dayName}, ${dayNum} ${monthTitleLabel}`;
+              };
+
               const renderMasterRow = (row, rowKey) => {
                 let weekSum = 0;
                 let monthSum = 0;
@@ -1769,7 +1781,10 @@ export default function RekapExcelTab({
                           <td
                             key={`c-${rowKey}-${col.day}`}
                             className="px-2 py-1.5 border border-gray-300 text-right cursor-help hover:bg-yellow-50"
-                            title={formatDetailsTooltip(val, details)}
+                            title={formatDetailsTooltip(val, details, {
+                              dateLabel: formatColDateLabel(col.day),
+                              itemLabel: row.name
+                            })}
                           >
                             {val > 0 ? formatRp(val) : ''}
                           </td>
@@ -1780,14 +1795,18 @@ export default function RekapExcelTab({
                         return (
                           <td
                             key={`cw-${rowKey}-${col.name}`}
-                            className="px-2 py-1.5 border border-gray-300 text-right font-bold bg-yellow-50 text-yellow-800"
+                            className="px-2 py-1.5 border border-gray-300 text-right font-bold bg-yellow-50 text-yellow-800 cursor-help"
+                            title={`Minggu ${col.name} (${monthTitleLabel})\nPendapatan: ${row.name}\nTotal Minggu: Rp ${formatRp(currentWeekSum)}`}
                           >
                             {currentWeekSum > 0 ? formatRp(currentWeekSum) : ''}
                           </td>
                         );
                       }
                     })}
-                    <td className="px-3 py-1.5 border border-gray-300 text-right font-black text-green-700 bg-green-50">
+                    <td
+                      className="px-3 py-1.5 border border-gray-300 text-right font-black text-green-700 bg-green-50 cursor-help"
+                      title={`Total Bulan ${monthTitleLabel}\nPendapatan: ${row.name}\nTotal: Rp ${formatRp(monthSum)}`}
+                    >
                       {monthSum > 0 ? formatRp(monthSum) : ''}
                     </td>
                   </tr>
@@ -1822,7 +1841,10 @@ export default function RekapExcelTab({
                                 ? 'py-3 border border-blue-300 font-bold text-blue-900 hover:bg-blue-200'
                                 : 'py-2 border border-slate-300 font-bold text-slate-800 hover:bg-slate-200'
                             } text-right cursor-help transition-colors`}
-                            title={formatDetailsTooltip(val, details)}
+                            title={formatDetailsTooltip(val, details, {
+                              dateLabel: formatColDateLabel(col.day),
+                              itemLabel: label
+                            })}
                           >
                             {val > 0 ? formatRp(val) : ''}
                           </td>
@@ -1837,7 +1859,8 @@ export default function RekapExcelTab({
                               isGrand
                                 ? 'py-3 border border-blue-300 font-black bg-blue-200 text-blue-900'
                                 : 'py-2 border border-slate-300 font-black bg-amber-100 text-amber-900'
-                            } text-right`}
+                            } text-right cursor-help`}
+                            title={`Minggu ${col.name} (${monthTitleLabel})\nPendapatan: ${label}\nTotal Minggu: Rp ${formatRp(currentWeekSum)}`}
                           >
                             {currentWeekSum > 0 ? formatRp(currentWeekSum) : ''}
                           </td>
@@ -1849,7 +1872,8 @@ export default function RekapExcelTab({
                         isGrand
                           ? 'py-3 border border-blue-300 font-black bg-green-200 text-green-900 text-xs'
                           : 'py-2 border border-slate-300 font-black bg-emerald-100 text-emerald-900'
-                      } text-right`}
+                      } text-right cursor-help`}
+                      title={`Total Bulan ${monthTitleLabel}\nPendapatan: ${label}\nTotal: Rp ${formatRp(finalTotal)}`}
                     >
                       {finalTotal > 0 ? formatRp(finalTotal) : ''}
                     </td>
