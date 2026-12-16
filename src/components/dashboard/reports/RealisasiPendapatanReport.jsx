@@ -49,6 +49,7 @@ export default function RealisasiPendapatanReport({
   reportData,
   year,
   setYear,
+  onSelectYear,
   dateFrom,
   setDateFrom,
   dateTo,
@@ -151,6 +152,10 @@ export default function RealisasiPendapatanReport({
 
   const handleYearSwitch = (newYr) => {
     const yNum = Number(newYr);
+    if (typeof onSelectYear === 'function') {
+      onSelectYear(yNum);
+      return;
+    }
     setYear(yNum);
     setDateFrom(`${yNum}-01-01`);
     const today = getLocalYMD();

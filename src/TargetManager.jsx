@@ -26,7 +26,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { formatRp, getLocalYMD } from './utils/formatters';
-import { buildRealisasiReportData, getEffectiveRealisasiTargets } from './utils/realisasiReportHelper';
+import { buildRealisasiReportData, getEffectiveRealisasiTargets, getLatestRealisasiDataDate } from './utils/realisasiReportHelper';
 import {
   buildTargetDashboardMetrics,
   generateSmartRealisasiTargets,
@@ -321,7 +321,15 @@ export default function TargetManager({
 
   const [year, setYear] = useState(defaultYear);
   const [dateFrom, setDateFrom] = useState(`${defaultYear}-01-01`);
-  const [dateTo, setDateTo] = useState(todayYMD.startsWith(`${defaultYear}-`) ? todayYMD : `${defaultYear}-12-31`);
+  const [isCustomDateTo, setIsCustomDateTo] = useState(false);
+  const [dateTo, setDateTo] = useState(() => getLatestRealisasiDataDate(allReports, defaultYear, todayYMD));
+
+  // Otomatis selaraskan tanggal akhir Dashboard Target dengan tanggal terakhir data STSU yang sudah diinput
+  useEffect(() => {
+    if (isCustomDateTo) return;
+    const latest = getLatestRealisasiDataDate(allReports, year, getLocalYMD());
+    setDateTo((prev) => (prev === latest ? prev : latest));
+  }, [allReports, year, isCustomDateTo]);
   const [activeSubTab, setActiveSubTab] = useState('dashboard'); // 'dashboard' | 'editor' | 'monthly'
   const [chartMode, setChartMode] = useState('monthly'); // 'monthly' | 'cumulative'
   const [monthlyMode, setMonthlyMode] = useState('seasonal'); // 'seasonal' | 'even'
@@ -392,14 +400,10 @@ export default function TargetManager({
 
   const handleYearSwitch = (newYr) => {
     const yNum = Number(newYr);
+    setIsCustomDateTo(false);
     setYear(yNum);
     setDateFrom(`${yNum}-01-01`);
-    const today = getLocalYMD();
-    if (today.startsWith(`${yNum}-`)) {
-      setDateTo(today);
-    } else {
-      setDateTo(`${yNum}-12-31`);
-    }
+    setDateTo(getLatestRealisasiDataDate(allReports, yNum, getLocalYMD()));
   };
 
   // Bangun data Realisasi Pendapatan menggunakan engine yang 100% identik dengan Laporan Realisasi 3 Sheet
@@ -699,7 +703,10 @@ export default function TargetManager({
               value={dateTo}
               min={dateFrom || `${year}-01-01`}
               max={`${year}-12-31`}
-              onChange={(e) => setDateTo(e.target.value)}
+              onChange={(e) => {
+                setIsCustomDateTo(true);
+                setDateTo(e.target.value);
+              }}
               className="text-xs font-bold text-slate-800 outline-none bg-transparent cursor-pointer"
             />
           </div>
@@ -707,6 +714,7 @@ export default function TargetManager({
           <button
             type="button"
             onClick={() => {
+              setIsCustomDateTo(true);
               setDateFrom(`${year}-01-01`);
               setDateTo(`${year}-12-31`);
             }}

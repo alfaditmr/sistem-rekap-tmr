@@ -86,6 +86,68 @@ const formatShortRangeLabel = (dateFrom = '', dateTo = '') => {
 };
 
 /**
+ * Mengecek apakah sebuah dokumen harian di allReports memiliki minimal satu nominal transaksi > 0.
+ * Mengabaikan field metadata non-nominal seperti *_buktiUrl, *_manualReconNote, dsb.
+ */
+const dayHasRecordedNominal = (dayData) => {
+  if (!dayData || typeof dayData !== 'object') return false;
+  const docKeys = Object.keys(dayData);
+  for (let i = 0; i < docKeys.length; i++) {
+    const docKey = docKeys[i];
+    if (docKey !== 'utama' && docKey !== 'lain' && !docKey.startsWith('lain_')) continue;
+    const docData = dayData[docKey];
+    if (!docData || typeof docData !== 'object') continue;
+    const formData = docData.formData;
+    if (!formData || typeof formData !== 'object') continue;
+    const fKeys = Object.keys(formData);
+    for (let j = 0; j < fKeys.length; j++) {
+      const fk = fKeys[j];
+      if (fk.endsWith('_buktiUrl') || fk.endsWith('_manualReconNote') || fk.endsWith('_note')) continue;
+      const raw = formData[fk];
+      if (typeof raw === 'number' && raw > 0) return true;
+      if (typeof raw === 'string' && raw.trim() !== '') {
+        const cleaned = Number(raw.replace(/[^0-9.-]/g, ''));
+        if (Number.isFinite(cleaned) && cleaned > 0) return true;
+      }
+    }
+  }
+  return false;
+};
+
+/**
+ * Mengembalikan tanggal terakhir (YYYY-MM-DD) pada tahun terpilih yang benar-benar sudah memiliki data input STSU (> 0).
+ * - Jika hari ini 16 Desember 2026 namun data baru diinput sampai 15 Desember 2026 -> mengembalikan '2026-12-15'.
+ * - Begitu data tanggal 16 Desember 2026 masuk (> 0) -> otomatis berlanjut ke '2026-12-16', dan seterusnya.
+ * - Khusus tahun 2026: karena Jan–30 Nov 2026 memakai baseline resmi, minimal fallback adalah '2026-11-30'.
+ */
+export const getLatestRealisasiDataDate = (allReports = {}, year = 2026, fallbackToday = '') => {
+  const yNum = Number(year) || 2026;
+  const prefix = `${yNum}-`;
+  let latestYmd = '';
+
+  if (allReports && typeof allReports === 'object') {
+    const dates = Object.keys(allReports);
+    for (let i = 0; i < dates.length; i++) {
+      const ymd = dates[i];
+      if (!ymd || !ymd.startsWith(prefix) || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) continue;
+      if (ymd <= latestYmd) continue;
+      if (dayHasRecordedNominal(allReports[ymd])) {
+        latestYmd = ymd;
+      }
+    }
+  }
+
+  if (yNum === 2026) {
+    if (latestYmd && latestYmd >= '2026-11-30') return latestYmd;
+    return '2026-11-30';
+  }
+
+  if (latestYmd) return latestYmd;
+  if (fallbackToday && fallbackToday.startsWith(prefix)) return fallbackToday;
+  return `${yNum}-12-31`;
+};
+
+/**
  * Memetakan satu entri transaksi harian (dari allReports) ke salah satu dari 43 pos Realisasi.
  */
 export const mapTransactionToRealisasiId = ({

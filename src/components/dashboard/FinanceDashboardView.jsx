@@ -14,7 +14,7 @@ import {
 import RekapExcelTab from './RekapExcelTab';
 import ErrorBoundary from '../common/ErrorBoundary';
 import { formatRp, getLocalYMD } from '../../utils/formatters';
-import { buildRealisasiReportData } from '../../utils/realisasiReportHelper';
+import { buildRealisasiReportData, getLatestRealisasiDataDate } from '../../utils/realisasiReportHelper';
 
 /**
  * Portal Khusus Bagian Keuangan (Read-Only)
@@ -53,7 +53,7 @@ export default function FinanceDashboardView({
 
   // Ringkasan progres cepat tahun berjalan & bulan aktif
   const quickProgress = useMemo(() => {
-    const dateTo = todayYMD.startsWith(`${activeYear}-`) ? todayYMD : `${activeYear}-12-31`;
+    const dateTo = getLatestRealisasiDataDate(allReports, activeYear, todayYMD);
     const rData = buildRealisasiReportData({
       allReports,
       categories,

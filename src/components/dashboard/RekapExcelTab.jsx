@@ -62,7 +62,7 @@ import {
 import { resolveEffectiveSignatures } from '../../utils/signatureResolver';
 import { isFotoSatwaText, isJuruFotoText } from '../../utils/stsuTemplates';
 import { resolveRekonSusulanPlacement, formatTanggalSusulanId } from '../../utils/rekonSusulanHelper';
-import { buildRealisasiReportData } from '../../utils/realisasiReportHelper';
+import { buildRealisasiReportData, getLatestRealisasiDataDate } from '../../utils/realisasiReportHelper';
 import { exportRealisasiMultiSheetExcel } from '../../utils/realisasiExcelExporter';
 
 // 5 Kategori Laporan Utama (Mengacu Folder 'format laporan')
@@ -162,11 +162,18 @@ export default function RekapExcelTab({
     return Number.isFinite(yr) ? yr : 2026;
   });
   const [realisasiDateFrom, setRealisasiDateFrom] = useState(() => `${parseInt(safeReportMonth.split('-')[0], 10) || 2026}-01-01`);
+  const [isCustomRealisasiDateTo, setIsCustomRealisasiDateTo] = useState(false);
   const [realisasiDateTo, setRealisasiDateTo] = useState(() => {
-    const today = getLocalYMD();
     const yr = parseInt(safeReportMonth.split('-')[0], 10) || 2026;
-    return today.startsWith(`${yr}-`) ? today : `${yr}-12-31`;
+    return getLatestRealisasiDataDate(allReports, yr, getLocalYMD());
   });
+
+  // Otomatis selaraskan tanggal akhir Realisasi dengan tanggal terakhir data yang sudah diinput di kalender STSU
+  useEffect(() => {
+    if (isCustomRealisasiDateTo) return;
+    const latest = getLatestRealisasiDataDate(allReports, realisasiYear, getLocalYMD());
+    setRealisasiDateTo((prev) => (prev === latest ? prev : latest));
+  }, [allReports, realisasiYear, isCustomRealisasiDateTo]);
 
   const effectiveSignatures = useMemo(
     () =>
@@ -1706,10 +1713,20 @@ export default function RekapExcelTab({
                   reportData={activeReportData}
                   year={realisasiYear}
                   setYear={setRealisasiYear}
+                  onSelectYear={(newYr) => {
+                    const yNum = Number(newYr);
+                    setIsCustomRealisasiDateTo(false);
+                    setRealisasiYear(yNum);
+                    setRealisasiDateFrom(`${yNum}-01-01`);
+                    setRealisasiDateTo(getLatestRealisasiDataDate(allReports, yNum, getLocalYMD()));
+                  }}
                   dateFrom={realisasiDateFrom}
                   setDateFrom={setRealisasiDateFrom}
                   dateTo={realisasiDateTo}
-                  setDateTo={setRealisasiDateTo}
+                  setDateTo={(val) => {
+                    setIsCustomRealisasiDateTo(true);
+                    setRealisasiDateTo(val);
+                  }}
                   signatures={effectiveSignatures}
                   customTargets={realisasiTargets}
                   targetLocks={realisasiTargetLocks}
