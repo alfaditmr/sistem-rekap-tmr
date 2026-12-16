@@ -1747,14 +1747,14 @@ export default function RekonBankTab({
       ? (apiData.find(a => String(a.id) === String(refId)) || cachedApiById.get(String(refId)) || null)
       : null;
     const hasProof = Boolean(
-      !row.manualProofCleared && (
-        row.proofUrl ||
+      row.proofUrl ||
+      (!row.manualProofCleared && (
         row.linkedTo?.proofUrl ||
         apiItem?.buktiTransferUrl ||
         apiItem?.buktiTransferDocUrl ||
         apiItem?.pksDriveUrl ||
         (row.transferProof && (row.transferProof.startsWith('http') || row.transferProof.startsWith('data:')))
-      )
+      ))
     );
     if (hasProof) return false;
     const noteText = String(row.transferProof || '').trim();
@@ -1804,19 +1804,29 @@ export default function RekonBankTab({
             <span className="text-xs text-gray-500 font-medium">{row.date}</span>
           </div>
           <div className={`font-semibold text-sm leading-snug ${isMissingProof ? 'text-amber-950 font-bold' : isPaired ? 'text-gray-800' : 'text-gray-900'}`}>{row.description}</div>
-          {row.transferProof ? (
-            <div className={`mt-1.5 text-[11px] px-2.5 py-1.5 rounded-lg inline-block border font-semibold whitespace-pre-wrap ${
-              isMissingProof
-                ? 'text-amber-900 bg-amber-100/90 border-amber-300'
-                : 'text-blue-800 bg-blue-50 border-blue-100 font-medium'
-            }`}>
-              Keterangan: {row.transferProof}
-            </div>
-          ) : isMissingProof ? (
-            <div className="mt-1.5 text-[11px] text-amber-900 bg-amber-100/90 px-2.5 py-1.5 rounded-lg inline-block border border-amber-300 font-semibold">
-              Keterangan: Belum Ada Bukti Transfer
-            </div>
-          ) : null}
+          {(() => {
+            const noteStr = String(row.transferProof || '').trim();
+            const isStaleNoProofNote = /^\s*(?:belum\s+ada\s+bukti(?:\s+transfer)?|tanpa\s+bukti(?:\s+transfer)?|tidak\s+ada\s+bukti(?:\s+transfer)?)\s*$/i.test(noteStr);
+            if (noteStr && (!isStaleNoProofNote || isMissingProof)) {
+              return (
+                <div className={`mt-1.5 text-[11px] px-2.5 py-1.5 rounded-lg inline-block border font-semibold whitespace-pre-wrap ${
+                  isMissingProof
+                    ? 'text-amber-900 bg-amber-100/90 border-amber-300'
+                    : 'text-blue-800 bg-blue-50 border-blue-100 font-medium'
+                }`}>
+                  Keterangan: {row.transferProof}
+                </div>
+              );
+            }
+            if (isMissingProof) {
+              return (
+                <div className="mt-1.5 text-[11px] text-amber-900 bg-amber-100/90 px-2.5 py-1.5 rounded-lg inline-block border border-amber-300 font-semibold">
+                  Keterangan: Belum Ada Bukti Transfer
+                </div>
+              );
+            }
+            return null;
+          })()}
         </div>
         <div className="text-left md:text-right shrink-0 md:mr-4">
           <div className="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-0.5">Nominal Bank</div>

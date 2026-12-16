@@ -933,12 +933,12 @@ export default function InputHarianTab({
                               const linkedRow = alloc?.bankRowId ? bankRowById.get(alloc.bankRowId) : null;
                               const rowNote = String(linkedRow?.transferProof || '').trim();
                               const hasProof = Boolean(
-                                !linkedRow?.manualProofCleared && (
-                                  alloc?.proofUrl ||
-                                  linkedRow?.proofUrl ||
+                                alloc?.proofUrl ||
+                                linkedRow?.proofUrl ||
+                                (!linkedRow?.manualProofCleared && (
                                   linkedRow?.linkedTo?.proofUrl ||
                                   (rowNote && (rowNote.startsWith('http') || rowNote.startsWith('data:')))
-                                )
+                                ))
                               );
                               const noteSaysNoProof = /belum\s+ada\s+bukti|tanpa\s+bukti|tidak\s+ada\s+bukti|belum\s+upload/i.test(rowNote);
                               const isMissingProof = !hasProof && (isProofExpectedCat || noteSaysNoProof);

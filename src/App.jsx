@@ -745,6 +745,19 @@ export const reconcileOrphanBankItems = (reports, rows, closedMonthsMap = {}) =>
           }
         }
 
+        if (r.proofUrl && r.manualProofCleared) {
+          delete r.manualProofCleared;
+          if (
+            !isDateInClosedMonth(alloc.reportDate) &&
+            !isDateInClosedMonth(r.date) &&
+            typeof r.transferProof === 'string' &&
+            /^\s*(?:belum\s+ada\s+bukti(?:\s+transfer)?|tanpa\s+bukti(?:\s+transfer)?|tidak\s+ada\s+bukti(?:\s+transfer)?)\s*$/i.test(r.transferProof)
+          ) {
+            delete r.transferProof;
+          }
+          rowsModified = true;
+        }
+
         if (!r.manualProofCleared && !r.proofUrl && alloc.proofUrl) {
           r.proofUrl = alloc.proofUrl;
           rowsModified = true;
@@ -3139,6 +3152,8 @@ export default function App() {
           delete updated.tenant;
           delete updated.location;
           delete updated.source;
+          delete updated.manualProofCleared;
+          delete updated.manualProofEdited;
           return updated;
         }
         return r;
@@ -3203,6 +3218,8 @@ export default function App() {
           delete updated.tenant;
           delete updated.location;
           delete updated.source;
+          delete updated.manualProofCleared;
+          delete updated.manualProofEdited;
           return updated;
         }
         return r;
@@ -4703,7 +4720,7 @@ export default function App() {
                             );
                           if (isTarget) {
                             const finalProofUrl = matchedProofUrl || r.proofUrl || bankRow.proofUrl || '';
-                            return {
+                            const updatedRow = {
                               ...r,
                               id: r.id || effectiveRowId,
                               status: 'matched',
@@ -4720,6 +4737,16 @@ export default function App() {
                               apiRefId: matchedApiRefIds[0] || r.apiRefId || bankRow.apiRefId || '',
                               apiRefIds: matchedApiRefIds.length > 0 ? matchedApiRefIds : (r.apiRefIds || [])
                             };
+                            if (finalProofUrl) {
+                              delete updatedRow.manualProofCleared;
+                              if (
+                                typeof updatedRow.transferProof === 'string' &&
+                                /^\s*(?:belum\s+ada\s+bukti(?:\s+transfer)?|tanpa\s+bukti(?:\s+transfer)?|tidak\s+ada\s+bukti(?:\s+transfer)?)\s*$/i.test(updatedRow.transferProof)
+                              ) {
+                                delete updatedRow.transferProof;
+                              }
+                            }
+                            return updatedRow;
                           }
                           return r;
                         });
@@ -4891,6 +4918,12 @@ export default function App() {
                             if (nextProofUrl) {
                               updated.manualProofEdited = true;
                               delete updated.manualProofCleared;
+                              if (
+                                typeof updated.transferProof === 'string' &&
+                                /^\s*(?:belum\s+ada\s+bukti(?:\s+transfer)?|tanpa\s+bukti(?:\s+transfer)?|tidak\s+ada\s+bukti(?:\s+transfer)?)\s*$/i.test(updated.transferProof)
+                              ) {
+                                updated.transferProof = '';
+                              }
                             } else if (isExplicitClearProof) {
                               updated.manualProofCleared = true;
                               delete updated.manualProofEdited;
@@ -5187,6 +5220,8 @@ export default function App() {
                             delete updated.tenant;
                             delete updated.location;
                             delete updated.source;
+                            delete updated.manualProofCleared;
+                            delete updated.manualProofEdited;
                             return updated;
                           }
                           return r;
@@ -5287,6 +5322,8 @@ export default function App() {
                             delete updated.tenant;
                             delete updated.location;
                             delete updated.source;
+                            delete updated.manualProofCleared;
+                            delete updated.manualProofEdited;
                             return updated;
                           }
                           return r;
