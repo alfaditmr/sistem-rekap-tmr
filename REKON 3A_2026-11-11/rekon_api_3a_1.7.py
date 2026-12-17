@@ -223,6 +223,30 @@ def proses_tarik_data(tanggal_rekon_str):
         driver.get(A3_TRANS_URL)
         wait.until(EC.presence_of_element_located((By.ID, "filter-form")))
 
+        def SemuaTabelSelesai(_drv):
+            try:
+                ids = [
+                    "orders-table_processing",
+                    "summary-ticket-table_processing",
+                    "summary-channel-order-table_processing"
+                ]
+                for proc_id in ids:
+                    el = _drv.find_elements(By.ID, proc_id)
+                    if el and "none" not in el[0].value_of_css_property("display").lower():
+                        return False
+                return True
+            except:
+                return False
+
+        # Tunggu jQuery & pemuatan awal halaman pwa-order-v2 selesai sepenuhnya sebelum mengirim filter pertama
+        # agar data awal (All Channels / tanggal hari ini) tidak tercampur masuk ke channel GATE!
+        WebDriverWait(driver, 30).until(lambda _drv: _drv.execute_script(
+            "return typeof window.$ !== 'undefined' && !!document.querySelector('#summary-ticket-table') && !!document.querySelector('#channel_type');"
+        ))
+        time.sleep(1.5)
+        WebDriverWait(driver, 60).until(SemuaTabelSelesai)
+        time.sleep(1.0)
+
         tgl_obj = datetime.strptime(tanggal_rekon_str, "%Y-%m-%d")
         h_min_7 = (tgl_obj - timedelta(days=7)).strftime("%Y-%m-%d")
         h_plus_1 = (tgl_obj + timedelta(days=1)).strftime("%Y-%m-%d")
@@ -231,6 +255,21 @@ def proses_tarik_data(tanggal_rekon_str):
         channels = ["GATE", "TVM", "MERCHANT_PAGE", "MPOS"]
         all_channels_data = {}
         channel_summaries = {}
+
+        def channel_table_matches_expected(_channel_summary_data, expected_channel):
+            """Pastikan Tabel Summary Channel Order hanya memuat channel yang diminta (bukan All Channels / channel lain)."""
+            rows = _channel_summary_data.get('tbody', [])
+            other_channels = [c for c in ["GATE", "TVM", "MERCHANT_PAGE", "MPOS"] if c != expected_channel]
+            for r in rows:
+                if not r:
+                    continue
+                first_cell = str(r[0]).strip().upper()
+                if not first_cell or "TIDAK ADA DATA" in first_cell or "TOTAL" in first_cell:
+                    continue
+                for oc in other_channels:
+                    if first_cell == oc or oc in first_cell:
+                        return False, first_cell
+            return True, ""
         
         for channel in channels:
             if channel == "MERCHANT_PAGE": disp = "TIKET ONLINE"
@@ -240,69 +279,86 @@ def proses_tarik_data(tanggal_rekon_str):
             else: disp = channel.upper()
 
             print(f"🔄 [API] Memproses Channel: {disp} ({channel}) ...")
-            driver.execute_script(f"""
-                document.getElementById('tanggal_order').value = '{val_order}';
-                document.getElementById('tanggal_paid').value = '{tanggal_rekon_str}';
-                document.getElementById('tanggal_visit').value = '';
-                $('#status').val('paid').trigger('change');
-                $('#channel_type').val('{channel}').trigger('change');
-                $('#merchant').val('').trigger('change');
-                $('#partner').val('').trigger('change');
-                $('#filter-form').submit();
-            """)
-            
-            def SemuaTabelSelesai(_drv):
+            raw_table_data = {'thead': [], 'tbody': [], 'tfoot': []}
+            channel_summary_data = {'thead': [], 'tbody': [], 'tfoot': []}
+
+            for attempt in range(1, 4):
+                driver.execute_script(f"""
+                    window.__tmrTicketDrawn = false;
+                    window.__tmrChannelDrawn = false;
+                    if (window.$) {{
+                        $('#summary-ticket-table').off('draw.dt.tmr').on('draw.dt.tmr', function() {{
+                            window.__tmrTicketDrawn = true;
+                        }});
+                        $('#summary-channel-order-table').off('draw.dt.tmr').on('draw.dt.tmr', function() {{
+                            window.__tmrChannelDrawn = true;
+                        }});
+                    }}
+                    document.getElementById('tanggal_order').value = '{val_order}';
+                    document.getElementById('tanggal_paid').value = '{tanggal_rekon_str}';
+                    document.getElementById('tanggal_visit').value = '';
+                    $('#tanggal_order').trigger('change');
+                    $('#tanggal_paid').trigger('change');
+                    $('#status').val('paid').trigger('change');
+                    $('#channel_type').val('{channel}').trigger('change');
+                    $('#merchant').val('').trigger('change');
+                    $('#partner').val('').trigger('change');
+                    $('#filter-form').submit();
+                """)
+
+                # Tunggu DataTables benar-benar menerima respons AJAX baru (draw.dt) DAN semua spinner hilang
                 try:
-                    ids = [
-                        "orders-table_processing",
-                        "summary-ticket-table_processing",
-                        "summary-channel-order-table_processing"
-                    ]
-                    for proc_id in ids:
-                        el = _drv.find_elements(By.ID, proc_id)
-                        if el and "none" not in el[0].value_of_css_property("display").lower():
-                            return False
-                    return True
-                except:
-                    return False
+                    WebDriverWait(driver, 45).until(lambda _drv: _drv.execute_script(
+                        "return window.__tmrTicketDrawn === true && window.__tmrChannelDrawn === true;"
+                    ) and SemuaTabelSelesai(_drv))
+                except Exception:
+                    # Fallback jika salah satu tabel tidak memicu draw.dt (mis. tabel kosong)
+                    WebDriverWait(driver, 60).until(SemuaTabelSelesai)
 
-            WebDriverWait(driver, 60).until(SemuaTabelSelesai)
-            time.sleep(2) 
-            
-            driver.execute_script("let t = document.getElementById('toggleZero'); if(t && !t.checked) t.click();")
-            time.sleep(1.5)
-            
-            raw_table_data = driver.execute_script("""
-                let table = document.querySelector('#summary-ticket-table');
-                if (!table) return { 'thead': [], 'tbody': [], 'tfoot': [] };
-                
-                let thead = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.trim());
-                let tbody = Array.from(table.querySelectorAll('tbody tr'))
-                    .map(tr => Array.from(tr.querySelectorAll('td')).map(td => td.textContent.trim()));
-                let tfoot = Array.from(table.querySelectorAll('tfoot th, tfoot td')).map(td => td.textContent.trim());
-                return { 'thead': thead, 'tbody': tbody, 'tfoot': tfoot };
-            """)
+                time.sleep(1.5)
+                WebDriverWait(driver, 60).until(SemuaTabelSelesai)
 
-            # Ekstrak Tabel 2: Summary By Channel Order (Lembar K-2 / Transaction Qty)
-            channel_summary_data = driver.execute_script("""
-                let targetTable = document.querySelector('#summary-channel-order-table');
-                if (!targetTable) {
-                    for (let tbl of document.querySelectorAll('table')) {
-                        if (tbl.textContent.includes('Channel Order') && tbl.textContent.includes('Transaction Qty')) {
-                            targetTable = tbl;
-                            break;
+                driver.execute_script("let t = document.getElementById('toggleZero'); if(t && !t.checked) t.click();")
+                time.sleep(1.2)
+                WebDriverWait(driver, 60).until(SemuaTabelSelesai)
+
+                raw_table_data = driver.execute_script("""
+                    let table = document.querySelector('#summary-ticket-table');
+                    if (!table) return { 'thead': [], 'tbody': [], 'tfoot': [] };
+                    
+                    let thead = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.trim());
+                    let tbody = Array.from(table.querySelectorAll('tbody tr'))
+                        .map(tr => Array.from(tr.querySelectorAll('td')).map(td => td.textContent.trim()));
+                    let tfoot = Array.from(table.querySelectorAll('tfoot th, tfoot td')).map(td => td.textContent.trim());
+                    return { 'thead': thead, 'tbody': tbody, 'tfoot': tfoot };
+                """)
+
+                # Ekstrak Tabel 2: Summary By Channel Order (Lembar K-2 / Transaction Qty)
+                channel_summary_data = driver.execute_script("""
+                    let targetTable = document.querySelector('#summary-channel-order-table');
+                    if (!targetTable) {
+                        for (let tbl of document.querySelectorAll('table')) {
+                            if (tbl.textContent.includes('Channel Order') && tbl.textContent.includes('Transaction Qty')) {
+                                targetTable = tbl;
+                                break;
+                            }
                         }
                     }
-                }
-                if (!targetTable) return { 'thead': [], 'tbody': [], 'tfoot': [] };
-                
-                let thead = Array.from(targetTable.querySelectorAll('thead th')).map(th => th.textContent.trim());
-                let tbody = Array.from(targetTable.querySelectorAll('tbody tr'))
-                    .map(tr => Array.from(tr.querySelectorAll('td')).map(td => td.textContent.trim()));
-                let tfoot = Array.from(targetTable.querySelectorAll('tfoot th, tfoot td')).map(td => td.textContent.trim());
-                
-                return { 'thead': thead, 'tbody': tbody, 'tfoot': tfoot };
-            """)
+                    if (!targetTable) return { 'thead': [], 'tbody': [], 'tfoot': [] };
+                    
+                    let thead = Array.from(targetTable.querySelectorAll('thead th')).map(th => th.textContent.trim());
+                    let tbody = Array.from(targetTable.querySelectorAll('tbody tr'))
+                        .map(tr => Array.from(tr.querySelectorAll('td')).map(td => td.textContent.trim()));
+                    let tfoot = Array.from(targetTable.querySelectorAll('tfoot th, tfoot td')).map(td => td.textContent.trim());
+                    
+                    return { 'thead': thead, 'tbody': tbody, 'tfoot': tfoot };
+                """)
+
+                is_pure, bad_channel = channel_table_matches_expected(channel_summary_data, channel)
+                if is_pure:
+                    break
+                print(f"⚠️ [API] Percobaan {attempt}/3 untuk {disp}: terdeteksi data channel lain ({bad_channel}) masih tampil, mengulang filter...")
+                time.sleep(1.5)
             
             thead_list = raw_table_data.get('thead', [])
             tbody_list = raw_table_data.get('tbody', [])
