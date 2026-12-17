@@ -36,6 +36,19 @@ export default function TransitModal({
     return itemChecks.filter(ic => ic.check.isValid).length;
   }, [itemChecks]);
 
+  const unmappedSubCatItems = useMemo(() => {
+    return (transitModal?.data || []).filter(d => d.mappedCat && !d.mappedItem);
+  }, [transitModal?.data]);
+
+  const scrollToFirstUnmapped = () => {
+    const first = unmappedSubCatItems[0];
+    if (!first || typeof document === 'undefined') return;
+    const el = document.getElementById(`transit-item-${first.id}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
+
   const holidayInfo = useMemo(() => {
     return getHolidayOrWeekendInfo(transitModal?.targetDate);
   }, [transitModal?.targetDate]);
@@ -269,7 +282,7 @@ export default function TransitModal({
                         )}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0 font-bold self-end sm:self-center">
+                    <div className="flex items-center gap-2 shrink-0 font-bold self-end sm:self-center flex-wrap">
                       <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
                         <CheckCircle2 size={12} className="text-emerald-600" /> {validCount} OK
                       </span>
@@ -278,15 +291,32 @@ export default function TransitModal({
                           <AlertTriangle size={12} className="text-red-600" /> {invalidCount} Cek Kembali
                         </span>
                       )}
+                      {unmappedSubCatItems.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={scrollToFirstUnmapped}
+                          className="px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-400 flex items-center gap-1 cursor-pointer transition-colors"
+                          title="Klik untuk langsung menuju item yang Sub-Kategorinya masih kosong"
+                        >
+                          <AlertTriangle size={12} className="text-amber-700" /> {unmappedSubCatItems.length} Belum Pilih Sub-Kategori
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
 
-                {itemChecks.map(({ item, check }) => (
+                {itemChecks.map(({ item, check }) => {
+                  const isMissingSubCat = Boolean(item.mappedCat && !item.mappedItem);
+                  return (
                   <div 
-                    key={item.id} 
+                    key={item.id}
+                    id={`transit-item-${item.id}`}
                     className={`bg-white border rounded-xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-3 shadow-sm hover:shadow-md transition-all ${
-                      !check.isValid ? 'border-red-300 bg-red-50/20 ring-1 ring-red-200' : 'border-gray-200'
+                      !check.isValid
+                        ? 'border-red-300 bg-red-50/20 ring-1 ring-red-200'
+                        : isMissingSubCat
+                          ? 'border-amber-400 bg-amber-50/50 ring-1 ring-amber-300'
+                          : 'border-gray-200'
                     }`}
                   >
                     <div className="flex-1 min-w-0">
@@ -327,6 +357,12 @@ export default function TransitModal({
                           <span>{check.warningMessage}</span>
                         </div>
                       )}
+                      {isMissingSubCat && (
+                        <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                          <AlertTriangle size={12} className="text-amber-700 shrink-0" />
+                          <span>Pilih Sub Kategori di sebelah kanan (atau klik ikon hapus jika tidak diimpor) agar tombol Import aktif.</span>
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-col sm:flex-row gap-2 shrink-0 items-center">
@@ -349,9 +385,15 @@ export default function TransitModal({
                           }));
                         }}
                         disabled={!item.mappedCat}
-                        className={`w-full sm:w-48 border rounded-lg p-2 text-xs outline-none focus:ring-2 font-medium ${!item.mappedCat ? 'bg-gray-100 text-gray-400' : item.mappedItem ? 'bg-green-50 border-green-300' : 'bg-white border-gray-300'} ${transitModal.source === 'iwm' ? 'focus:ring-purple-500' : 'focus:ring-blue-500'}`}
+                        className={`w-full sm:w-48 border rounded-lg p-2 text-xs outline-none focus:ring-2 font-medium ${
+                          !item.mappedCat
+                            ? 'bg-gray-100 text-gray-400'
+                            : item.mappedItem
+                              ? 'bg-green-50 border-green-300'
+                              : 'bg-amber-50 border-amber-500 text-amber-900 font-bold ring-1 ring-amber-300'
+                        } ${transitModal.source === 'iwm' ? 'focus:ring-purple-500' : 'focus:ring-blue-500'}`}
                       >
-                        {!item.mappedCat ? <option value="">Pilih Kategori Dulu</option> : <option value="">-- Sub Kategori --</option>}
+                        {!item.mappedCat ? <option value="">Pilih Kategori Dulu</option> : <option value="">-- Sub Kategori (Wajib Pilih) --</option>}
                         {item.mappedCat && categories.find(c => c.id === item.mappedCat)?.items?.length === 0 && <option value="direct">Isi Nominal</option>}
                         {item.mappedCat && categories.find(c => c.id === item.mappedCat)?.items?.map(sub => <option key={sub.id} value={sub.id}>{safeString(sub.name)}</option>)}
                       </select>
@@ -365,7 +407,8 @@ export default function TransitModal({
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
 
                 {transitModal.data.length === 0 && <div className="p-6 text-center text-gray-500 font-medium">Semua data telah dihapus/dibatalkan dari daftar import.</div>}
 
@@ -535,24 +578,42 @@ export default function TransitModal({
               </div>
             </div>
 
-            <div className="bg-white border-t border-gray-200 p-4 flex justify-between items-center shrink-0">
+            <div className="bg-white border-t border-gray-200 p-4 flex flex-wrap justify-between items-center gap-3 shrink-0">
               <button onClick={closeTransitModal} className="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl transition-colors text-sm">
                 Batal / Kembali
               </button>
-              <button 
-                onClick={() => {
-                  if (invalidCount > 0) {
-                    if (!window.confirm(`Perhatian: Ditemukan ${invalidCount} item dengan nominal yang tidak bulat / perlu dicek kembali (tanda merah).\n\nApakah Anda yakin ingin tetap melanjutkan import data ini ke formulir input?`)) {
-                      return;
+              <div className="flex flex-wrap items-center gap-2.5 ml-auto">
+                {unmappedSubCatItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={scrollToFirstUnmapped}
+                    className="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors"
+                    title="Klik untuk langsung menuju baris yang belum memilih Sub Kategori"
+                  >
+                    <AlertTriangle size={14} className="text-amber-600 shrink-0" />
+                    <span>{unmappedSubCatItems.length} item belum pilih Sub Kategori (Lihat)</span>
+                  </button>
+                )}
+                <button 
+                  onClick={() => {
+                    if (invalidCount > 0) {
+                      if (!window.confirm(`Perhatian: Ditemukan ${invalidCount} item dengan nominal yang tidak bulat / perlu dicek kembali (tanda merah).\n\nApakah Anda yakin ingin tetap melanjutkan import data ini ke formulir input?`)) {
+                        return;
+                      }
                     }
+                    confirmTransitInjection();
+                  }}
+                  disabled={transitModal.data.length === 0 || unmappedSubCatItems.length > 0}
+                  title={
+                    unmappedSubCatItems.length > 0
+                      ? `Ada ${unmappedSubCatItems.length} item yang belum memilih Sub Kategori. Klik peringatan kuning untuk melihat barisnya.`
+                      : 'Import seluruh data transit ke formulir STSU'
                   }
-                  confirmTransitInjection();
-                }}
-                disabled={transitModal.data.length === 0 || transitModal.data.some(d => d.mappedCat && !d.mappedItem)}
-                className="px-6 py-2.5 bg-green-600 hover:bg-green-700 text-white font-bold rounded-xl transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 text-sm"
-              >
-                <Save size={16} /> Import ke Form
-              </button>
+                  className="px-6 py-2.5 bg-green-600 hover:bg-green-700 text-white font-bold rounded-xl transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 text-sm"
+                >
+                  <Save size={16} /> Import ke Form
+                </button>
+              </div>
             </div>
           </>
         )}

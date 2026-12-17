@@ -69,7 +69,9 @@ export const smartMappingAI = (nameAPI, apiSource, targetDate, categories = [], 
 
   if (guessCat) {
     const targetCat = categories.find(c => c.id === guessCat);
-    if (targetCat && targetCat.items && targetCat.items.length > 0) {
+    if (targetCat && (!targetCat.items || targetCat.items.length === 0)) {
+      guessItem = 'direct';
+    } else if (targetCat && targetCat.items && targetCat.items.length > 0) {
       let bestScore = 0;
       
       targetCat.items.forEach(sub => {
