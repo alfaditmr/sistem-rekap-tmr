@@ -150,6 +150,61 @@ export function ensureStandardFacilityCategories(categoriesList) {
     }
   }
 
+  // Pastikan channel 3A (E-Ticketing New Gate, Ticket Online, Ticket Vending Machine / TVM)
+  // selalu memiliki 5 sub-kategori kendaraan baku agar penarikan Bot 3A otomatis terpetakan
+  // tanpa mengubah atau menduplikasi sub-kategori kendaraan yang sudah ada.
+  const ensureVehicleSubItems = (catMatcher, idPrefix) => {
+    const idx = updatedCategories.findIndex(catMatcher);
+    if (idx === -1) return;
+    const cat = updatedCategories[idx];
+    const items = Array.isArray(cat.items) ? [...cat.items] : [];
+    let changed = false;
+
+    const vehicleSpecs = [
+      {
+        id: `${idPrefix}_motor`,
+        name: 'Kendaraan Motor',
+        test: (nm) => /motor|roda\s*2/i.test(nm)
+      },
+      {
+        id: `${idPrefix}_gol3`,
+        name: 'Kendaraan Gol 3 / Mobil',
+        test: (nm) => /gol(?:ongan)?\.?\s*(?:3|iii\b)|mobil|sedan|minibus/i.test(nm)
+      },
+      {
+        id: `${idPrefix}_gol2`,
+        name: 'Kendaraan Gol 2',
+        test: (nm) => /gol(?:ongan)?\.?\s*(?:2|ii\b)|bus\s*kecil|truk\s*kecil/i.test(nm)
+      },
+      {
+        id: `${idPrefix}_gol1`,
+        name: 'Kendaraan Gol 1',
+        test: (nm) => /gol(?:ongan)?\.?\s*(?:1|i\b)|bus\s*besar|truk\s*besar/i.test(nm)
+      },
+      {
+        id: `${idPrefix}_sepeda`,
+        name: 'Kendaraan Sepeda',
+        test: (nm) => /sepeda/i.test(nm) && !/motor/i.test(nm)
+      }
+    ];
+
+    vehicleSpecs.forEach((spec) => {
+      const exists = items.some((it) => it && (String(it.id) === spec.id || spec.test(String(it.name || ''))));
+      if (!exists) {
+        items.push({ id: spec.id, name: spec.name });
+        changed = true;
+      }
+    });
+
+    if (changed) {
+      updatedCategories[idx] = { ...cat, items };
+    }
+  };
+
+  ensureVehicleSubItems((c) => c && (c.id === 'cat_3' || /new\s*gate/i.test(c.name || '')), 'item_3_kend');
+  ensureVehicleSubItems((c) => c && (c.id === 'cat_4' || /\bonline\b/i.test(c.name || '')), 'item_4_kend');
+  ensureVehicleSubItems((c) => c && (c.id === 'cat_5' || /\btvm\b|vinding\s*machine|vending\s*machine/i.test(c.name || '')), 'item_5_kend');
+
   return updatedCategories;
 }
 

@@ -80,15 +80,21 @@ export const smartMappingAI = (nameAPI, apiSource, targetDate, categories = [], 
         
         const normApiName = cleanHeaderLower
           .replace(/sepededa/g, 'sepeda')
-          .replace(/gol iii/g, 'gol 3')
-          .replace(/gol ii/g, 'gol 2')
-          .replace(/gol i\b/g, 'gol 1');
+          .replace(/gol(?:ongan)?\.?\s*iii\b/g, 'gol 3')
+          .replace(/gol(?:ongan)?\.?\s*ii\b/g, 'gol 2')
+          .replace(/gol(?:ongan)?\.?\s*i\b/g, 'gol 1')
+          .replace(/gol(?:ongan)?\.?\s*3\b/g, 'gol 3')
+          .replace(/gol(?:ongan)?\.?\s*2\b/g, 'gol 2')
+          .replace(/gol(?:ongan)?\.?\s*1\b/g, 'gol 1');
           
         const normSubName = subName
           .replace(/sepededa/g, 'sepeda')
-          .replace(/gol iii/g, 'gol 3')
-          .replace(/gol ii/g, 'gol 2')
-          .replace(/gol i\b/g, 'gol 1');
+          .replace(/gol(?:ongan)?\.?\s*iii\b/g, 'gol 3')
+          .replace(/gol(?:ongan)?\.?\s*ii\b/g, 'gol 2')
+          .replace(/gol(?:ongan)?\.?\s*i\b/g, 'gol 1')
+          .replace(/gol(?:ongan)?\.?\s*3\b/g, 'gol 3')
+          .replace(/gol(?:ongan)?\.?\s*2\b/g, 'gol 2')
+          .replace(/gol(?:ongan)?\.?\s*1\b/g, 'gol 1');
         
         const isTSA = /taman\s*satwa|satwa\s*anak|\bchildren\b|\btsa\b/i.test(normApiName);
         const isSubTSA = /taman\s*satwa|satwa\s*anak|\bchildren\b|\btsa\b/i.test(normSubName);
@@ -174,14 +180,30 @@ export const smartMappingAI = (nameAPI, apiSource, targetDate, categories = [], 
            if (isSubPrimata) score -= 40;
         }
 
-        if (normApiName.includes('sepeda') && normSubName.includes('sepeda')) score += 30;
-        if (normApiName.includes('motor') && normSubName.includes('motor')) score += 30;
-        if (normApiName.includes('gol 1') && normSubName.includes('gol 1')) score += 30;
-        if (normApiName.includes('gol 2') && normSubName.includes('gol 2')) score += 30;
+        const isApiMotor = /motor|roda\s*2/i.test(normApiName);
+        const isSubMotor = /motor|roda\s*2/i.test(normSubName);
+        const isApiSepeda = /sepeda/i.test(normApiName) && !isApiMotor;
+        const isSubSepeda = /sepeda/i.test(normSubName) && !isSubMotor;
+        if (isApiMotor) {
+          if (isSubMotor) score += 40;
+          else if (isSubSepeda) score -= 40;
+        }
+        if (isApiSepeda) {
+          if (isSubSepeda) score += 40;
+          else if (isSubMotor) score -= 40;
+        }
+
+        const isApiGol1 = /\bgol\s*1\b|bus\s*besar|truk\s*besar/i.test(normApiName);
+        const isSubGol1 = /\bgol\s*1\b|bus\s*besar|truk\s*besar/i.test(normSubName);
+        if (isApiGol1 && isSubGol1) score += 40;
+
+        const isApiGol2 = /\bgol\s*2\b|bus\s*kecil|truk\s*kecil/i.test(normApiName);
+        const isSubGol2 = /\bgol\s*2\b|bus\s*kecil|truk\s*kecil/i.test(normSubName);
+        if (isApiGol2 && isSubGol2) score += 40;
         
-        const isApiMobilOrGol3 = normApiName.includes('gol 3') || normApiName.includes('mobil');
-        const isSubMobilOrGol3 = normSubName.includes('gol 3') || normSubName.includes('mobil');
-        if (isApiMobilOrGol3 && isSubMobilOrGol3) score += 30;
+        const isApiMobilOrGol3 = /\bgol\s*3\b|mobil|sedan|minibus/i.test(normApiName);
+        const isSubMobilOrGol3 = /\bgol\s*3\b|mobil|sedan|minibus/i.test(normSubName);
+        if (isApiMobilOrGol3 && isSubMobilOrGol3) score += 40;
 
         if (score > bestScore) {
           bestScore = score;
