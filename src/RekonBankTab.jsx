@@ -1403,8 +1403,9 @@ export default function RekonBankTab({
               const itemCat = categories.find(c => c.id === item.catId) || foundCat;
               if (isFasilitasCat(itemCat, baseCatName)) {
                 const posName = getItemPosFromCatAndItem(itemCat, item.itemId || item.id, item.itemName);
-                if (posName && !linkedItemPosList.includes(posName)) {
-                  linkedItemPosList.push(posName);
+                const posAmt = Number(myAlloc?.amount || targetDayDoc.formData?.[itemKey] || linkedIt.nominal || 0);
+                if (posName && !linkedItemPosList.some(x => x.name === posName)) {
+                  linkedItemPosList.push({ name: posName, amount: posAmt });
                 }
               }
             }
@@ -1413,19 +1414,23 @@ export default function RekonBankTab({
         matchedDetails.push({
           date: linkedIt.date,
           name: finalName,
-          itemPosList: linkedItemPosList,
+          amount: Number(linkedIt.nominal || 0),
+          itemPosEntries: linkedItemPosList,
           proofUrl
         });
       });
     } else if (row.status === 'linked' && dynamicName && row.linkedTo?.date) {
       const parts = dynamicName.split(',');
       parts.forEach(p => {
+        const rpMatch = p.match(/\(Rp\s*([\d\.,\s]+)\)/i);
+        const parsedRp = rpMatch ? Number(rpMatch[1].replace(/[^\d]/g, '')) || 0 : 0;
         let cleanName = p.replace(/\s*\(Rp\s*[\d\.,\s]+\)/gi, '').trim();
         const foundCat = categories.find(c => cleanName.toLowerCase().startsWith(c.name.toLowerCase()));
         if (foundCat) cleanName = foundCat.name;
         if (cleanName) {
           let proofUrl = row.proofUrl || row.linkedTo.proofUrl || '';
           const linkedItemPosList = [];
+          let linkedCatSum = 0;
           if (allReports && allReports[row.linkedTo.date]) {
             Object.keys(allReports[row.linkedTo.date]).forEach(type => {
               const td = allReports[row.linkedTo.date][type];
@@ -1447,10 +1452,14 @@ export default function RekonBankTab({
                       if (pu) proofUrl = pu;
                     }
                     const itemCat = categories.find(c => c.id === item.catId) || foundCat;
+                    const itAmt = Number(myAlloc?.amount || (!hasMultiAllocs ? (td.formData?.[itemKey] || item.originBankAllocAmount || 0) : 0) || 0);
+                    if (!foundCat || item.catId === foundCat.id) {
+                      linkedCatSum += itAmt;
+                    }
                     if (isFasilitasCat(itemCat, cleanName)) {
                       const posName = getItemPosFromCatAndItem(itemCat, myAlloc?.itemId || item.itemId || item.id, myAlloc?.itemName || item.itemName);
-                      if (posName && !linkedItemPosList.includes(posName)) {
-                        linkedItemPosList.push(posName);
+                      if (posName && !linkedItemPosList.some(x => x.name === posName)) {
+                        linkedItemPosList.push({ name: posName, amount: itAmt });
                       }
                     }
                   }
@@ -1461,7 +1470,8 @@ export default function RekonBankTab({
           matchedDetails.push({
             date: row.linkedTo.date,
             name: cleanName,
-            itemPosList: linkedItemPosList,
+            amount: parsedRp || linkedCatSum || 0,
+            itemPosEntries: linkedItemPosList,
             proofUrl: proofUrl || row.proofUrl || row.linkedTo?.proofUrl || ''
           });
         }
@@ -1539,10 +1549,27 @@ export default function RekonBankTab({
             itemPos = getItemPosFromCatAndItem(cat, myAlloc?.itemId || item.itemId || item.id, myAlloc?.itemName || item.itemName);
           }
 
+          // Ambil nominal pecahan akurat untuk item ini dari alokasi bank atau inputBaruAllocations
+          let splitAmt = Number(myAlloc?.amount || 0);
+          if (!splitAmt && Array.isArray(row.inputBaruAllocations)) {
+            const matchedInputAlloc = row.inputBaruAllocations.find(a =>
+              a && a.date === ymd && (
+                a.itemKey === itemFullKey ||
+                (a.itemId && String(a.itemId) === String(item.itemId || item.id)) ||
+                (itemPos && a.itemName === itemPos)
+              )
+            );
+            if (matchedInputAlloc) splitAmt = Number(matchedInputAlloc.amount || 0);
+          }
+          if (!splitAmt && !hasMultiAllocs) {
+            splitAmt = Number(typeData.formData?.[itemFullKey] || item.originBankAllocAmount || 0);
+          }
+
           matchedDetails.push({
             date: targetDate,
             name,
-            itemPosList: itemPos ? [itemPos] : [],
+            amount: splitAmt,
+            itemPosEntries: itemPos ? [{ name: itemPos, amount: splitAmt }] : [],
             proofUrl
           });
         }
@@ -1555,10 +1582,12 @@ export default function RekonBankTab({
         const resolved = resolveItemPosFromKey(alloc.itemKey);
         if (resolved) {
           const posName = isFasilitasCat(resolved.cat, resolved.catName) ? (alloc.itemName || resolved.itemPos || '') : '';
+          const allocAmt = Number(alloc.amount || 0);
           matchedDetails.push({
             date: alloc.date || row.linkedTo?.date || (row.date ? row.date.split(' ')[0] : ''),
             name: resolved.catName,
-            itemPosList: posName ? [posName] : [],
+            amount: allocAmt,
+            itemPosEntries: posName ? [{ name: posName, amount: allocAmt }] : [],
             proofUrl: row.proofUrl || row.linkedTo?.proofUrl || ''
           });
         }
@@ -1569,22 +1598,27 @@ export default function RekonBankTab({
     if (matchedDetails.length === 0 && dynamicName && row.linkedTo?.date) {
       const parts = dynamicName.split(',');
       parts.forEach(p => {
+        const rpMatch = p.match(/\(Rp\s*([\d\.,\s]+)\)/i);
+        const parsedRp = rpMatch ? Number(rpMatch[1].replace(/[^\d]/g, '')) || 0 : 0;
         let cleanName = p.replace(/\s*\(Rp\s*[\d\.,\s]+\)/gi, '').trim();
         const foundCat = categories.find(c => cleanName.toLowerCase().startsWith(c.name.toLowerCase()));
         if (foundCat) cleanName = foundCat.name;
         if (cleanName) {
-          const fallbackPosList = [];
+          const fallbackPosEntries = [];
           if (isFasilitasCat(foundCat, cleanName) && Array.isArray(row.inputBaruAllocations)) {
             row.inputBaruAllocations.forEach(alloc => {
               const res = resolveItemPosFromKey(alloc.itemKey);
               const pos = alloc.itemName || res?.itemPos || '';
-              if (pos && !fallbackPosList.includes(pos)) fallbackPosList.push(pos);
+              if (pos && !fallbackPosEntries.some(x => x.name === pos)) {
+                fallbackPosEntries.push({ name: pos, amount: Number(alloc.amount || 0) });
+              }
             });
           }
           matchedDetails.push({
             date: row.linkedTo.date,
             name: cleanName,
-            itemPosList: fallbackPosList,
+            amount: parsedRp || fallbackPosEntries.reduce((s, x) => s + Number(x.amount || 0), 0),
+            itemPosEntries: fallbackPosEntries,
             proofUrl: row.proofUrl || row.linkedTo.proofUrl || ''
           });
         }
@@ -1596,22 +1630,27 @@ export default function RekonBankTab({
       const targetDate = row.linkedTo?.date || (row.date ? row.date.split(" ")[0] : "");
       const parts = row.matchedTo.split(',');
       parts.forEach(p => {
+        const rpMatch = p.match(/\(Rp\s*([\d\.,\s]+)\)/i);
+        const parsedRp = rpMatch ? Number(rpMatch[1].replace(/[^\d]/g, '')) || 0 : 0;
         let cleanName = p.replace(/\s*\(Rp\s*[\d\.,\s]+\)/gi, '').trim();
         const foundCat = categories.find(c => cleanName.toLowerCase().startsWith(c.name.toLowerCase()));
         if (foundCat) cleanName = foundCat.name;
         if (cleanName) {
-          const fallbackPosList = [];
+          const fallbackPosEntries = [];
           if (isFasilitasCat(foundCat, cleanName) && Array.isArray(row.inputBaruAllocations)) {
             row.inputBaruAllocations.forEach(alloc => {
               const res = resolveItemPosFromKey(alloc.itemKey);
               const pos = alloc.itemName || res?.itemPos || '';
-              if (pos && !fallbackPosList.includes(pos)) fallbackPosList.push(pos);
+              if (pos && !fallbackPosEntries.some(x => x.name === pos)) {
+                fallbackPosEntries.push({ name: pos, amount: Number(alloc.amount || 0) });
+              }
             });
           }
           matchedDetails.push({
             date: targetDate,
             name: cleanName,
-            itemPosList: fallbackPosList,
+            amount: parsedRp || fallbackPosEntries.reduce((s, x) => s + Number(x.amount || 0), 0),
+            itemPosEntries: fallbackPosEntries,
             proofUrl: row.proofUrl || ""
           });
         }
@@ -1619,16 +1658,38 @@ export default function RekonBankTab({
     }
 
     // Dedup array: jika 10 sub-item tiket sama dalam satu kategori di hari yang sama, gabung jadi 1 nama kategori bersih!
-    // Untuk Pemakaian fasilitas TMR, kumpulkan daftar Item POS yang dialokasikan.
+    // Untuk Pemakaian fasilitas TMR, kumpulkan daftar Item POS beserta nominal pecahannya masing-masing.
     const uniqueDetails = [];
     const seen = new Set();
+    const mergePosEntries = (targetArr, incomingArr) => {
+      if (!Array.isArray(incomingArr)) return;
+      incomingArr.forEach(entry => {
+        if (!entry) return;
+        const posName = typeof entry === 'string' ? entry : entry.name;
+        const posAmt = typeof entry === 'string' ? 0 : Number(entry.amount || 0);
+        if (!posName) return;
+        const found = targetArr.find(x => x.name === posName);
+        if (!found) {
+          targetArr.push({ name: posName, amount: posAmt });
+        } else if (posAmt > 0 && found.amount === 0) {
+          found.amount = posAmt;
+        }
+      });
+    };
+
     matchedDetails.forEach(d => {
       const key = `${d.date}_${d.name}`;
+      const incomingEntries = Array.isArray(d.itemPosEntries)
+        ? d.itemPosEntries
+        : (Array.isArray(d.itemPosList) ? d.itemPosList.filter(Boolean).map(n => ({ name: n, amount: 0 })) : []);
       if (!seen.has(key)) {
         seen.add(key);
+        const initEntries = [];
+        mergePosEntries(initEntries, incomingEntries);
         uniqueDetails.push({
           ...d,
-          itemPosList: Array.isArray(d.itemPosList) ? [...new Set(d.itemPosList.filter(Boolean))] : []
+          amount: Number(d.amount || 0),
+          itemPosEntries: initEntries
         });
       } else {
         const existing = uniqueDetails.find(u => `${u.date}_${u.name}` === key);
@@ -1636,28 +1697,39 @@ export default function RekonBankTab({
           if (!existing.proofUrl && d.proofUrl) {
             existing.proofUrl = d.proofUrl;
           }
-          if (Array.isArray(d.itemPosList)) {
-            d.itemPosList.forEach(pos => {
-              if (pos && !existing.itemPosList.includes(pos)) {
-                existing.itemPosList.push(pos);
-              }
-            });
-          }
+          existing.amount = Number(existing.amount || 0) + Number(d.amount || 0);
+          mergePosEntries(existing.itemPosEntries, incomingEntries);
         }
       }
     });
 
-    // Perkaya itemPosList dari inputBaruAllocations jika ada kategori fasilitas yang itemPosList-nya masih kosong
+    // Perkaya itemPosEntries & nominal pecahan dari inputBaruAllocations jika masih ada yang kosong / Rp 0
     if (Array.isArray(row.inputBaruAllocations) && row.inputBaruAllocations.length > 0) {
       uniqueDetails.forEach(detail => {
-        if (isFasilitasCat(null, detail.name) && (!detail.itemPosList || detail.itemPosList.length === 0)) {
+        const isFasilitas = isFasilitasCat(null, detail.name);
+        if (isFasilitas) {
           row.inputBaruAllocations.forEach(alloc => {
             const res = resolveItemPosFromKey(alloc.itemKey);
+            if (res && !isFasilitasCat(res.cat, res.catName)) return;
             const pos = alloc.itemName || res?.itemPos || '';
-            if (pos && !detail.itemPosList.includes(pos)) {
-              detail.itemPosList.push(pos);
+            const allocAmt = Number(alloc.amount || 0);
+            if (!pos) return;
+            const existingPos = detail.itemPosEntries.find(x => x.name === pos);
+            if (!existingPos) {
+              detail.itemPosEntries.push({ name: pos, amount: allocAmt });
+            } else if (!existingPos.amount && allocAmt > 0) {
+              existingPos.amount = allocAmt;
             }
           });
+        } else if (!detail.amount) {
+          const matchedCatSum = row.inputBaruAllocations.reduce((sum, alloc) => {
+            const res = resolveItemPosFromKey(alloc.itemKey);
+            if (res && detail.name && res.catName && detail.name.toLowerCase().startsWith(res.catName.toLowerCase())) {
+              return sum + Number(alloc.amount || 0);
+            }
+            return sum;
+          }, 0);
+          if (matchedCatSum > 0) detail.amount = matchedCatSum;
         }
       });
     }
@@ -1686,6 +1758,12 @@ export default function RekonBankTab({
     });
 
     const anyMissingProof = detailItemsWithProof.some(d => d.missingProofForDetail);
+    const bankMainAmount = Number(row.amount || 0);
+    const totalSplitPieces = detailItemsWithProof.reduce(
+      (sum, d) => sum + Math.max(1, (d.detail.itemPosEntries || []).length),
+      0
+    );
+    const isSplitMutation = totalSplitPieces > 1;
 
     return (
       <div className={`text-xs px-3.5 py-2.5 rounded-xl border font-medium flex flex-col gap-1.5 min-w-[210px] shadow-2xs ${
@@ -1696,23 +1774,38 @@ export default function RekonBankTab({
         <span className={`text-[11px] font-normal ${anyMissingProof ? 'text-amber-800' : 'text-gray-500'}`}>Telah dipasangkan dengan:</span>
         {detailItemsWithProof.map(({ detail, activeProof, missingProofForDetail }, idx) => (
           <div key={idx} className="flex flex-col gap-1">
-            <span className={`font-bold leading-snug ${anyMissingProof ? 'text-amber-950' : 'text-indigo-900'}`}>
-              [{detail.date}] {detail.name}
-            </span>
-            {detail.itemPosList && detail.itemPosList.length > 0 && (
-              <div className="flex flex-col gap-0.5">
-                {detail.itemPosList.map((posName, pIdx) => (
-                  <span
-                    key={pIdx}
-                    className={`text-[11px] font-bold bg-white/90 border px-2 py-0.5 rounded-md w-fit leading-tight shadow-2xs ${
-                      anyMissingProof
-                        ? 'text-amber-900 border-amber-300'
-                        : 'text-indigo-700 border-indigo-200'
-                    }`}
-                  >
-                    Item POS: {posName}
-                  </span>
-                ))}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`font-bold leading-snug ${anyMissingProof ? 'text-amber-950' : 'text-indigo-900'}`}>
+                [{detail.date}] {detail.name}
+              </span>
+              {isSplitMutation && detail.amount > 0 && (!detail.itemPosEntries || detail.itemPosEntries.length === 0) && !/\(Rp\s*[\d\.,]+\)/i.test(detail.name) && (
+                <span className="text-[11px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md leading-tight">
+                  Rp {formatRp(detail.amount)}
+                </span>
+              )}
+            </div>
+            {detail.itemPosEntries && detail.itemPosEntries.length > 0 && (
+              <div className="flex flex-col gap-1">
+                {detail.itemPosEntries.map((posEntry, pIdx) => {
+                  const showSplitRp = posEntry.amount > 0 && (isSplitMutation || (bankMainAmount > 0 && posEntry.amount !== bankMainAmount));
+                  return (
+                    <div
+                      key={pIdx}
+                      className={`text-[11px] font-bold bg-white/95 border px-2 py-0.5 rounded-md w-fit leading-tight shadow-2xs inline-flex flex-wrap items-center gap-1.5 ${
+                        anyMissingProof
+                          ? 'text-amber-900 border-amber-300'
+                          : 'text-indigo-700 border-indigo-200'
+                      }`}
+                    >
+                      <span>Item POS: {posEntry.name}</span>
+                      {showSplitRp && (
+                        <span className="font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                          Rp {formatRp(posEntry.amount)}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
             {activeProof ? (
