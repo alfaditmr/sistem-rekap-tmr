@@ -1,26 +1,26 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Papa from 'papaparse';
-import { 
-  Upload, RefreshCw, Link as LinkIcon, CheckCircle, AlertCircle, Plus, Trash, Database, 
-  Filter, Trash2, Edit, RotateCcw, Zap, Sparkles, Calendar, ChevronLeft, ChevronRight, ListFilter, Check, Cloud, Lock 
+import {
+  Upload, RefreshCw, Link as LinkIcon, CheckCircle, AlertCircle, Plus, Trash, Database,
+  Filter, Trash2, Edit, RotateCcw, Zap, Sparkles, Calendar, ChevronLeft, ChevronRight, ListFilter, Check, Cloud, Lock
 } from 'lucide-react';
 import MultiDateCalendar from './MultiDateCalendar';
-import { getGlobalApiDataCache, mergeApiItemsIntoGlobalCache } from './utils/reportDataHelper';
+import { getGlobalApiDataCache, mergeApiItemsIntoGlobalCache, getPreferredApiProofUrl, resolvePreferredSavedProofUrl } from './utils/reportDataHelper';
 import { openSafeProofOrUrl } from './utils/securityHelper';
 
-export default function RekonBankTab({ 
-  bankRows = [], 
-  setBankRows, 
-  formatRp, 
-  safeString, 
-  categories = [], 
-  onSaveRekon, 
-  allReports = {}, 
-  onLinkRekon, 
-  onUpdateBankRow, 
-  onUnlinkBankRow, 
-  onSaveBankRows, 
-  syncStatus, 
+export default function RekonBankTab({
+  bankRows = [],
+  setBankRows,
+  formatRp,
+  safeString,
+  categories = [],
+  onSaveRekon,
+  allReports = {},
+  onLinkRekon,
+  onUpdateBankRow,
+  onUnlinkBankRow,
+  onSaveBankRows,
+  syncStatus,
   onRefreshCloud,
   closedMonths = {},
   isMonthClosed,
@@ -32,7 +32,7 @@ export default function RekonBankTab({
     if (!d) return false;
     const status = (d.status_pembayaran || d.status || '').toLowerCase().trim();
     const isUnpaid = status === 'belum transfer' || status === 'belum bayar' || status === 'batal' || status === 'ditutup';
-    const hasProof = Boolean(d.buktiTransferUrl || d.buktiTransferDocUrl || d.bukti_transfer || d.bukti_transfer_listrik || d.pksDriveUrl || d.fileUrl || d.url);
+    const hasProof = Boolean(d.buktiTransferUrl || d.buktiTransferDocUrl || d.buktiTransferDriveUrl || d.docUrl || d.driveUrl || d.bukti_transfer || d.bukti_transfer_listrik || d.pksDriveUrl || d.fileUrl || d.url);
     if (isUnpaid && !hasProof) return false;
     if (!hasProof && !['sudah transfer', 'lunas', 'sudah lunas', 'menunggu verifikasi'].includes(status)) return false;
     return true;
@@ -85,7 +85,7 @@ export default function RekonBankTab({
       if (dmy) {
         return `${dmy[3]}-${String(dmy[2]).padStart(2, '0')}-${String(dmy[1]).padStart(2, '0')}`;
       }
-    } catch(e) {}
+    } catch (e) { }
     return '';
   };
 
@@ -93,8 +93,8 @@ export default function RekonBankTab({
   const isRowMatchingDate = (r, target) => {
     if (!r || !target) return false;
     const rowYmd = parseYmd(r.date);
-    const targetYmd = (typeof target === 'string' && target.match(/^\d{4}-\d{2}-\d{2}$/)) 
-      ? target 
+    const targetYmd = (typeof target === 'string' && target.match(/^\d{4}-\d{2}-\d{2}$/))
+      ? target
       : parseYmd(target);
     if (rowYmd && targetYmd && rowYmd === targetYmd) return true;
     if (r.date && typeof r.date === 'string' && typeof target === 'string') {
@@ -119,7 +119,7 @@ export default function RekonBankTab({
         const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
         return d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
       }
-    } catch(e) {}
+    } catch (e) { }
     return dateStr;
   };
 
@@ -206,7 +206,7 @@ export default function RekonBankTab({
     const year = calendarMonth.getFullYear();
     const month = calendarMonth.getMonth() + 1;
     const prefix = `${year}-${String(month).padStart(2, '0')}`;
-    
+
     let totalAmount = 0;
     let totalCount = 0;
     let pairedCount = 0;
@@ -439,6 +439,9 @@ export default function RekonBankTab({
       const urls = [
         item.buktiTransferUrl,
         item.buktiTransferDocUrl,
+        item.buktiTransferDriveUrl,
+        item.docUrl,
+        item.driveUrl,
         item.pksDriveUrl,
         item.fileUrl,
         item.url
@@ -531,7 +534,7 @@ export default function RekonBankTab({
     if (selectedBankDates.length === 0 || (selectedBankDates.length === 1 && selectedBankDates[0] === 'Semua')) return bankRows;
     return bankRows.filter(r => selectedBankDates.some(d => isRowMatchingDate(r, d)));
   }, [viewMode, bankRows, selectedBankDates]);
-  
+
   const [listVisibleGroupLimit, setListVisibleGroupLimit] = useState(10);
 
   useEffect(() => {
@@ -554,7 +557,7 @@ export default function RekonBankTab({
       groups[d].rows.push(r);
       groups[d].total += (Number(r.amount) || 0);
     });
-    return Object.entries(groups).sort((a,b) => new Date(b[0]) - new Date(a[0]));
+    return Object.entries(groups).sort((a, b) => new Date(b[0]) - new Date(a[0]));
   }, [viewMode, filteredBankRows]);
 
   const visibleGroupedBankRows = useMemo(
@@ -591,16 +594,16 @@ export default function RekonBankTab({
       const url = `https://sistem-informasi-ragunan.vercel.app/api/fasilitas?date=${apiDate}`;
       const res = await fetch(url);
       const fasRes = await res.json();
-      
+
       if (fasRes && fasRes.data && fasRes.data.length > 0) {
-        const newFasilitas = fasRes.data.map(d => ({...d, source: 'Fasilitas'})).filter(isPaidApiItem);
+        const newFasilitas = fasRes.data.map(d => ({ ...d, source: 'Fasilitas' })).filter(isPaidApiItem);
         mergeApiItemsIntoGlobalCache(newFasilitas, 'Fasilitas');
         setApiData(prev => [...prev.filter(d => d.source !== 'Fasilitas' && isPaidApiItem(d)), ...newFasilitas]);
         alert(`Berhasil memuat ${newFasilitas.length} transaksi Fasilitas terverifikasi (tanggal ${apiDate}).`);
       } else {
         alert(`Tidak ada data bukti transfer Fasilitas untuk tanggal ${apiDate}.`);
       }
-    } catch(e) {
+    } catch (e) {
       console.error("API Fasilitas error:", e);
       alert("Gagal menarik data Fasilitas dari API. Pastikan endpoint aktif dan bisa diakses.");
     }
@@ -617,16 +620,16 @@ export default function RekonBankTab({
       const url = `https://sistem-informasi-ragunan.vercel.app/api/promo?date=${apiDate}`;
       const res = await fetch(url);
       const proRes = await res.json();
-      
+
       if (proRes && proRes.data && proRes.data.length > 0) {
-        const newPromo = proRes.data.map(d => ({...d, source: 'Promo'})).filter(isPaidApiItem);
+        const newPromo = proRes.data.map(d => ({ ...d, source: 'Promo' })).filter(isPaidApiItem);
         mergeApiItemsIntoGlobalCache(newPromo, 'Promo');
         setApiData(prev => [...prev.filter(d => d.source !== 'Promo' && isPaidApiItem(d)), ...newPromo]);
         alert(`Berhasil memuat ${newPromo.length} transaksi Promo terverifikasi (tanggal ${apiDate}).`);
       } else {
         alert(`Tidak ada data bukti transfer Promo untuk tanggal ${apiDate}.`);
       }
-    } catch(e) {
+    } catch (e) {
       console.error("API Promo error:", e);
       alert("Gagal menarik data Promo dari API. Pastikan endpoint aktif dan bisa diakses.");
     }
@@ -635,7 +638,7 @@ export default function RekonBankTab({
 
   const handleFileUpload = (e) => {
     const file = e.target.files[0];
-    if(!file) return;
+    if (!file) return;
     Papa.parse(file, {
       header: false,
       skipEmptyLines: true,
@@ -649,7 +652,7 @@ export default function RekonBankTab({
           const possibleDesc = (row[3] || '').trim();
           let possibleAmount = 0;
           const uangMasukCell = (row[5] || '').trim();
-          
+
           if (uangMasukCell) {
             let s = String(uangMasukCell).trim();
             let val = 0;
@@ -660,11 +663,11 @@ export default function RekonBankTab({
               else s = s.substring(0, lastDot).replace(/[^0-9-]/g, '');
             } else if (s.includes(',')) {
               let parts = s.split(',');
-              if (parts[parts.length-1].length === 2) s = parts[0].replace(/[^0-9-]/g, '');
+              if (parts[parts.length - 1].length === 2) s = parts[0].replace(/[^0-9-]/g, '');
               else s = s.replace(/[^0-9-]/g, '');
             } else if (s.includes('.')) {
               let parts = s.split('.');
-              if (parts[parts.length-1].length === 2) s = parts[0].replace(/[^0-9-]/g, '');
+              if (parts[parts.length - 1].length === 2) s = parts[0].replace(/[^0-9-]/g, '');
               else s = s.replace(/[^0-9-]/g, '');
             } else {
               s = s.replace(/[^0-9-]/g, '');
@@ -672,7 +675,7 @@ export default function RekonBankTab({
             val = parseFloat(s) || 0;
             if (val > 0) possibleAmount = val;
           }
-          
+
           if (possibleAmount > 0) {
             formattedRows.push({
               id: `bank_${rowIdx++}`,
@@ -689,7 +692,7 @@ export default function RekonBankTab({
           e.target.value = null;
           return;
         }
-        
+
         const currentRows = Array.isArray(bankRows) ? bankRows : [];
         const combined = [...currentRows];
         let newAdded = 0;
@@ -703,9 +706,9 @@ export default function RekonBankTab({
             skippedClosed++;
             return;
           }
-          const isDup = combined.some(existing => 
-            clean(existing.date) === clean(r.date) && 
-            Number(existing.amount) === Number(r.amount) && 
+          const isDup = combined.some(existing =>
+            clean(existing.date) === clean(r.date) &&
+            Number(existing.amount) === Number(r.amount) &&
             clean(existing.description) === clean(r.description)
           );
           if (!isDup) {
@@ -766,11 +769,11 @@ export default function RekonBankTab({
       alert(`Periode tanggal ${targetDateStr} telah TUTUP BUKU. Data mutasi bank tidak dapat dihapus.`);
       return;
     }
-    
+
     // Cari seluruh baris mutasi bank yang tanggalnya cocok
     const matchingRows = bankRows.filter(r => isRowMatchingDate(r, targetDateStr));
     const count = matchingRows.length;
-    
+
     if (count === 0) {
       alert(`Tidak ada mutasi bank yang ditemukan untuk tanggal ${targetDateStr}.`);
       return;
@@ -782,19 +785,19 @@ export default function RekonBankTab({
       return;
     }
 
-    const displayDate = (typeof targetDateStr === 'string' && targetDateStr.match(/^\d{4}-\d{2}-\d{2}$/)) 
-      ? formatDateIndo(targetDateStr) 
+    const displayDate = (typeof targetDateStr === 'string' && targetDateStr.match(/^\d{4}-\d{2}-\d{2}$/))
+      ? formatDateIndo(targetDateStr)
       : targetDateStr;
 
     const confirmMsg = `Hapus seluruh ${count} data mutasi bank untuk tanggal ${displayDate}?\n\n(Catatan: Data input laporan STSU harian tetap aman tersimpan).`;
-    
+
     if (window.confirm(confirmMsg)) {
       const matchIds = new Set(matchingRows.map(r => r.id));
       const updated = bankRows.filter(r => !matchIds.has(r.id) && !isRowMatchingDate(r, targetDateStr));
-      
+
       if (onSaveBankRows) onSaveBankRows(updated);
       else setBankRows(updated);
-      
+
       if (selectedBankDates.includes(targetDateStr)) {
         setSelectedBankDates(prev => prev.filter(d => d !== targetDateStr));
       }
@@ -813,7 +816,7 @@ export default function RekonBankTab({
     }
     const matchingRows = bankRows.filter(r => activeDates.some(d => isRowMatchingDate(r, d)));
     const count = matchingRows.length;
-    
+
     const confirmMsg = `Hapus seluruh ${count} data mutasi bank pada tanggal terpilih (${activeDates.join(', ')})?\n\n(Catatan: Data input laporan STSU harian tetap aman tersimpan).`;
     if (window.confirm(confirmMsg)) {
       const matchIds = new Set(matchingRows.map(r => r.id));
@@ -895,12 +898,12 @@ export default function RekonBankTab({
       alert("Salah satu tanggal alokasi atau periode mutasi berada pada periode yang telah TUTUP BUKU. Alokasi tidak dapat disimpan.");
       return;
     }
-    
+
     const cleanAllocations = splitModal.allocations.map(a => {
       const matchedApi = a.apiRefId
         ? (apiData.find(d => String(d.id) === String(a.apiRefId)) || cachedApiById.get(String(a.apiRefId)))
         : null;
-      const proofUrl = a.proofUrl || matchedApi?.buktiTransferUrl || matchedApi?.buktiTransferDocUrl || matchedApi?.pksDriveUrl || matchedApi?.fileUrl || matchedApi?.url || '';
+      const proofUrl = resolvePreferredSavedProofUrl(a.proofUrl, matchedApi);
       return {
         ...a,
         amount: Number(a.amount || 0),
@@ -943,7 +946,7 @@ export default function RekonBankTab({
     const groups = [];
     if (!linkModal.isOpen || !allReports) return groups;
     const catNameMap = new Map((categories || []).map(c => [c.id, c.name]));
-    
+
     Object.entries(allReports).forEach(([date, dayData]) => {
       // 🔒 Jika tanggal berada dalam periode TUTUP BUKU, jangan masukkan ke daftar belum dipasangkan
       if (typeof isMonthClosed === 'function' && isMonthClosed(date)) return;
@@ -951,28 +954,28 @@ export default function RekonBankTab({
       Object.keys(dayData || {}).forEach(type => {
         if (dayData[type] && dayData[type].activeItems) {
           const typeGroups = {};
-          
+
           dayData[type].activeItems.forEach((item, idx) => {
             if (!item.bankMatched) {
               let itemKey = `${item.catId}_${item.itemId || item.id}`;
               if (item.isSusulan) itemKey += `_susulan_${item.validDate}`;
               if (item.itemDate) itemKey += `_date_${item.itemDate}`;
               if (item.itemNote) {
-                let h = 0; for(let i=0;i<item.itemNote.length;i++){ h=((h<<5)-h)+item.itemNote.charCodeAt(i); h=h&h; }
+                let h = 0; for (let i = 0; i < item.itemNote.length; i++) { h = ((h << 5) - h) + item.itemNote.charCodeAt(i); h = h & h; }
                 itemKey += `_note_${Math.abs(h)}`;
               }
               const nominal = dayData[type].formData?.[itemKey] || 0;
-              
+
               if (nominal > 0) {
                 let groupKey = '';
                 let groupName = catNameMap.get(item.catId) || item.catId;
-                
+
                 if (type === 'utama') {
                   groupKey = `${item.catId}_${item.isSusulan ? 'susulan' : 'normal'}_${item.validDate || ''}`;
                 } else {
                   groupKey = `${item.catId}_${item.itemDate || ''}_${item.itemNote ? item.itemNote.trim() : ''}`;
                 }
-                
+
                 if (!typeGroups[groupKey]) {
                   typeGroups[groupKey] = {
                     date,
@@ -987,20 +990,20 @@ export default function RekonBankTab({
                     note: item.itemNote || ''
                   };
                 }
-                
+
                 typeGroups[groupKey].nominal += nominal;
                 typeGroups[groupKey].itemIndices.push(idx);
               }
             }
           });
-          
+
           Object.values(typeGroups).forEach(g => {
             if (g.nominal > 0) groups.push(g);
           });
         }
       });
     });
-    return groups.sort((a,b) => new Date(b.date) - new Date(a.date));
+    return groups.sort((a, b) => new Date(b.date) - new Date(a.date));
   }, [linkModal.isOpen, allReports, categories, isMonthClosed]);
 
   // Indeks O(1) seluruh item allReports yang berstatus bankMatched agar renderRow tidak men-scan 365 hari per baris mutasi
@@ -1079,7 +1082,7 @@ export default function RekonBankTab({
     if (!rowYmd) return { h0: '', h1: '', h2: '' };
     const parts = rowYmd.split('-');
     if (parts.length !== 3) return { h0: '', h1: '', h2: '' };
-    
+
     const d0 = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
     const d1 = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
     d1.setDate(d1.getDate() - 1);
@@ -1119,7 +1122,7 @@ export default function RekonBankTab({
     const firstDayIndex = new Date(year, month, 1).getDay(); // 0 = Minggu
     const blanks = Array.from({ length: firstDayIndex }, (_, i) => i);
     const selectedSet = new Set(multiSelectedTargets.map(getCandidateUid));
-    
+
     // Index unlinkedItems berdasarkan tanggal
     const itemsByDate = {};
     unlinkedItems.forEach(item => {
@@ -1212,12 +1215,12 @@ export default function RekonBankTab({
       if (parts.length === 3) {
         targetMonth = new Date(Number(parts[0]), Number(parts[1]) - 1, 1);
       }
-      
+
       // Hitung H-1 (1 hari sebelum mutasi)
       const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
       d.setDate(d.getDate() - 1);
       const h1 = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      
+
       // Prioritas 1: Cari tanggal yang memiliki item dengan nominal cocok persis di H-1
       const matchInH1 = unlinkedItems.find(item => item.date === h1 && Number(item.nominal || 0) === bankAmount);
       // Prioritas 2: Cari tanggal yang memiliki item dengan nominal cocok persis di tanggal manapun
@@ -1245,7 +1248,7 @@ export default function RekonBankTab({
         }
       }
     }
-    
+
     setLinkModalCalendarMonth(targetMonth);
     setLinkModalFilterDate(initialFilterDate);
     setIsLinkCalendarCollapsed(false);
@@ -1389,7 +1392,7 @@ export default function RekonBankTab({
               let itemKey = `${item.catId}_${item.itemId || item.id}`;
               if (item.itemDate) itemKey += `_date_${item.itemDate}`;
               if (item.itemNote) {
-                let h = 0; for(let j=0; j<item.itemNote.length; j++){ h=((h<<5)-h)+item.itemNote.charCodeAt(j); h=h&h; }
+                let h = 0; for (let j = 0; j < item.itemNote.length; j++) { h = ((h << 5) - h) + item.itemNote.charCodeAt(j); h = h & h; }
                 itemKey += `_note_${Math.abs(h)}`;
               }
               const myAlloc = Array.isArray(item.bankAllocations)
@@ -1442,7 +1445,7 @@ export default function RekonBankTab({
                     let itemKey = `${item.catId}_${item.itemId || item.id}`;
                     if (item.itemDate) itemKey += `_date_${item.itemDate}`;
                     if (item.itemNote) {
-                      let h = 0; for(let j=0; j<item.itemNote.length; j++){ h=((h<<5)-h)+item.itemNote.charCodeAt(j); h=h&h; }
+                      let h = 0; for (let j = 0; j < item.itemNote.length; j++) { h = ((h << 5) - h) + item.itemNote.charCodeAt(j); h = h & h; }
                       itemKey += `_note_${Math.abs(h)}`;
                     }
                     const myAlloc = Array.isArray(item.bankAllocations) ? item.bankAllocations.find(ba => (row.id && ba.bankRowId === row.id)) : null;
@@ -1530,10 +1533,10 @@ export default function RekonBankTab({
           }
           const myAlloc = Array.isArray(item.bankAllocations)
             ? (
-                item.bankAllocations.find(ba => row.id && ba.bankRowId === row.id) ||
-                item.bankAllocations.find(ba => (!ba.bankRowId || ba.bankRowId === 'prior_0') && ba.bankDate && row.date && ba.bankDate === row.date && Number(ba.amount) === rowAmt) ||
-                null
-              )
+              item.bankAllocations.find(ba => row.id && ba.bankRowId === row.id) ||
+              item.bankAllocations.find(ba => (!ba.bankRowId || ba.bankRowId === 'prior_0') && ba.bankDate && row.date && ba.bankDate === row.date && Number(ba.amount) === rowAmt) ||
+              null
+            )
             : null;
           const hasMultiAllocs = (Array.isArray(item.bankAllocations) && item.bankAllocations.length > 1) || Boolean(item.hadMultipleAllocations);
           const fallbackItemProof = (!hasMultiAllocs && (!myAlloc || myAlloc.proofUrl === undefined))
@@ -1750,9 +1753,12 @@ export default function RekonBankTab({
       // PENTING: Prioritas Utama adalah bukti mutasi baris ini (row.proofUrl atau row.linkedTo.proofUrl)
       // agar jika data API kosong/dibersihkan atau ada transaksi lain, bukti mutasi ini TETAP MENETAP & TIDAK BERUBAH!
       // Jika admin secara eksplisit mengosongkan link bukti (manualProofCleared), jangan tarik ulang dari fallback API.
+      // Khusus Promo: jika link tersimpan masih gambar mentah buktiTransferUrl dan API memiliki buktiTransferDocUrl (Google Drive/Docs),
+      // arahkan otomatis ke dokumen Google Drive yang sudah jadi.
+      const savedProof = row.proofUrl || row.linkedTo?.proofUrl || detail.proofUrl || '';
       const activeProof = row.manualProofCleared
         ? (row.proofUrl || '')
-        : (row.proofUrl || row.linkedTo?.proofUrl || detail.proofUrl || apiItem?.buktiTransferUrl || apiItem?.buktiTransferDocUrl || apiItem?.pksDriveUrl || (row.transferProof && (row.transferProof.startsWith('http') || row.transferProof.startsWith('data:')) ? row.transferProof : ''));
+        : (resolvePreferredSavedProofUrl(savedProof, apiItem) || (row.transferProof && (row.transferProof.startsWith('http') || row.transferProof.startsWith('data:')) ? row.transferProof : ''));
       const missingProofForDetail = !activeProof && (noteSaysNoProof || (isInputBaruMatched && isProofExpectedCat(detail.name)));
       return { detail, activeProof, missingProofForDetail };
     });
@@ -1766,11 +1772,10 @@ export default function RekonBankTab({
     const isSplitMutation = totalSplitPieces > 1;
 
     return (
-      <div className={`text-xs px-3.5 py-2.5 rounded-xl border font-medium flex flex-col gap-1.5 min-w-[210px] shadow-2xs ${
-        anyMissingProof
+      <div className={`text-xs px-3.5 py-2.5 rounded-xl border font-medium flex flex-col gap-1.5 min-w-[210px] shadow-2xs ${anyMissingProof
           ? 'text-amber-900 bg-amber-50/95 border-amber-300'
           : 'text-indigo-700 bg-indigo-50/80 border-indigo-100'
-      }`}>
+        }`}>
         <span className={`text-[11px] font-normal ${anyMissingProof ? 'text-amber-800' : 'text-gray-500'}`}>Telah dipasangkan dengan:</span>
         {detailItemsWithProof.map(({ detail, activeProof, missingProofForDetail }, idx) => (
           <div key={idx} className="flex flex-col gap-1">
@@ -1791,11 +1796,10 @@ export default function RekonBankTab({
                   return (
                     <div
                       key={pIdx}
-                      className={`text-[11px] font-bold bg-white/95 border px-2 py-0.5 rounded-md w-fit leading-tight shadow-2xs inline-flex flex-wrap items-center gap-1.5 ${
-                        anyMissingProof
+                      className={`text-[11px] font-bold bg-white/95 border px-2 py-0.5 rounded-md w-fit leading-tight shadow-2xs inline-flex flex-wrap items-center gap-1.5 ${anyMissingProof
                           ? 'text-amber-900 border-amber-300'
                           : 'text-indigo-700 border-indigo-200'
-                      }`}
+                        }`}
                     >
                       <span>Item POS: {posEntry.name}</span>
                       {showSplitRp && (
@@ -1809,20 +1813,20 @@ export default function RekonBankTab({
               </div>
             )}
             {activeProof ? (
-              <button 
-                type="button" 
+              <button
+                type="button"
                 onClick={(e) => handleViewProof(e, activeProof)}
                 className="text-[11px] text-indigo-700 hover:text-indigo-900 font-black bg-white hover:bg-indigo-100 border border-indigo-200 px-2.5 py-1 rounded-lg flex items-center gap-1.5 w-fit shadow-2xs transition-colors mt-0.5"
                 title="Klik untuk melihat bukti transfer"
               >
-                <LinkIcon size={12} className="text-indigo-600"/> Lihat Bukti Transfer
+                <LinkIcon size={12} className="text-indigo-600" /> Lihat Bukti Transfer
               </button>
             ) : missingProofForDetail ? (
               <span
                 className="text-[11px] text-amber-900 font-black bg-amber-100 border border-amber-300 px-2.5 py-1 rounded-lg inline-flex items-center gap-1.5 w-fit shadow-2xs mt-0.5"
                 title="Mutasi sudah diinput ke laporan namun belum memiliki link bukti transfer"
               >
-                <AlertCircle size={12} className="text-amber-700 shrink-0"/> Belum Ada Bukti Transfer
+                <AlertCircle size={12} className="text-amber-700 shrink-0" /> Belum Ada Bukti Transfer
               </span>
             ) : null}
           </div>
@@ -1843,9 +1847,7 @@ export default function RekonBankTab({
       row.proofUrl ||
       (!row.manualProofCleared && (
         row.linkedTo?.proofUrl ||
-        apiItem?.buktiTransferUrl ||
-        apiItem?.buktiTransferDocUrl ||
-        apiItem?.pksDriveUrl ||
+        getPreferredApiProofUrl(apiItem) ||
         (row.transferProof && (row.transferProof.startsWith('http') || row.transferProof.startsWith('data:')))
       ))
     );
@@ -1871,27 +1873,26 @@ export default function RekonBankTab({
     return (
       <div
         key={row.id}
-        className={`flex flex-col md:flex-row md:items-center justify-between p-4 sm:p-5 border-b border-gray-100 transition-colors last:border-b-0 gap-4 ${
-          isMissingProof
+        className={`flex flex-col md:flex-row md:items-center justify-between p-4 sm:p-5 border-b border-gray-100 transition-colors last:border-b-0 gap-4 ${isMissingProof
             ? 'bg-amber-50/75 border-l-4 border-l-amber-400 hover:bg-amber-50'
             : 'hover:bg-blue-50/30'
-        }`}
+          }`}
       >
         <div className="flex-1 min-w-0 pr-2">
           <div className="flex items-center gap-2 mb-1.5 flex-wrap">
             {isPaired ? (
               isMissingProof ? (
                 <span className="bg-amber-100 text-amber-900 text-xs font-black px-2.5 py-0.5 rounded-md flex items-center gap-1 w-max shadow-2xs border border-amber-300">
-                  <AlertCircle size={12} className="text-amber-700"/> Sudah Dipasangkan • Belum Ada Bukti
+                  <AlertCircle size={12} className="text-amber-700" /> Sudah Dipasangkan • Belum Ada Bukti
                 </span>
               ) : (
                 <span className="bg-emerald-100 text-emerald-800 text-xs font-black px-2.5 py-0.5 rounded-md flex items-center gap-1 w-max shadow-2xs border border-emerald-200">
-                  <CheckCircle size={12}/> {row.status === 'linked' ? 'Sudah Dipasangkan (Linked)' : 'Sudah Dipasangkan (Matched)'}
+                  <CheckCircle size={12} /> {row.status === 'linked' ? 'Sudah Dipasangkan (Linked)' : 'Sudah Dipasangkan (Matched)'}
                 </span>
               )
             ) : (
               <span className="bg-amber-100 text-amber-800 text-xs font-black px-2.5 py-0.5 rounded-md w-max inline-flex items-center gap-1 shadow-2xs border border-amber-200">
-                <AlertCircle size={12}/> Belum Dipasangkan (Pending)
+                <AlertCircle size={12} /> Belum Dipasangkan (Pending)
               </span>
             )}
             <span className="text-xs text-gray-500 font-medium">{row.date}</span>
@@ -1902,11 +1903,10 @@ export default function RekonBankTab({
             const isStaleNoProofNote = /^\s*(?:belum\s+ada\s+bukti(?:\s+transfer)?|tanpa\s+bukti(?:\s+transfer)?|tidak\s+ada\s+bukti(?:\s+transfer)?)\s*$/i.test(noteStr);
             if (noteStr && (!isStaleNoProofNote || isMissingProof)) {
               return (
-                <div className={`mt-1.5 text-[11px] px-2.5 py-1.5 rounded-lg inline-block border font-semibold whitespace-pre-wrap ${
-                  isMissingProof
+                <div className={`mt-1.5 text-[11px] px-2.5 py-1.5 rounded-lg inline-block border font-semibold whitespace-pre-wrap ${isMissingProof
                     ? 'text-amber-900 bg-amber-100/90 border-amber-300'
                     : 'text-blue-800 bg-blue-50 border-blue-100 font-medium'
-                }`}>
+                  }`}>
                   Keterangan: {row.transferProof}
                 </div>
               );
@@ -1934,10 +1934,10 @@ export default function RekonBankTab({
             ) : (
               <>
                 <button onClick={() => openLinkModal(row)} className="text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 font-bold px-3.5 py-2 rounded-xl text-xs sm:text-sm flex items-center gap-1.5 transition-colors shadow-2xs">
-                  <LinkIcon size={15}/> Pasangkan (H-1)
+                  <LinkIcon size={15} /> Pasangkan (H-1)
                 </button>
                 <button onClick={() => openSplitModal(row)} className="text-white bg-blue-600 hover:bg-blue-700 font-bold px-3.5 py-2 rounded-xl text-xs sm:text-sm flex items-center gap-1.5 transition-colors shadow-sm">
-                  <Plus size={15}/> Input Baru
+                  <Plus size={15} /> Input Baru
                 </button>
               </>
             )
@@ -1945,36 +1945,35 @@ export default function RekonBankTab({
           {isPaired && (
             <>
               {renderMatchedBadge(row)}
-              <button 
-                onClick={() => setEditModal({isOpen: true, row, proof: row.transferProof || '', proofUrl: row.proofUrl || row.linkedTo?.proofUrl || ''})} 
-                className={`border shadow-2xs px-2.5 py-2 rounded-lg flex items-center justify-center transition-colors self-start ${
-                  isRowLocked 
-                    ? 'text-indigo-600 bg-indigo-50 border-indigo-200 hover:bg-indigo-100' 
+              <button
+                onClick={() => setEditModal({ isOpen: true, row, proof: row.transferProof || '', proofUrl: row.proofUrl || row.linkedTo?.proofUrl || '' })}
+                className={`border shadow-2xs px-2.5 py-2 rounded-lg flex items-center justify-center transition-colors self-start ${isRowLocked
+                    ? 'text-indigo-600 bg-indigo-50 border-indigo-200 hover:bg-indigo-100'
                     : 'text-gray-500 hover:text-blue-600 bg-white border-gray-200'
-                }`} 
+                  }`}
                 title={isRowLocked ? "Lihat Status Pasangan (Terkunci - Tutup Buku)" : "Edit Keterangan / Batalkan Pasangan"}
               >
-                {isRowLocked ? <Lock size={15} className="text-indigo-600" /> : <Edit size={16}/>}
+                {isRowLocked ? <Lock size={15} className="text-indigo-600" /> : <Edit size={16} />}
               </button>
             </>
           )}
           {isRowLocked ? (
-            <button 
+            <button
               type="button"
               disabled
-              className="text-gray-300 bg-gray-100 border border-gray-200 shadow-2xs p-2 rounded-lg flex items-center justify-center cursor-not-allowed self-start select-none opacity-60" 
+              className="text-gray-300 bg-gray-100 border border-gray-200 shadow-2xs p-2 rounded-lg flex items-center justify-center cursor-not-allowed self-start select-none opacity-60"
               title="Periode mutasi ini telah TUTUP BUKU. Baris mutasi tidak dapat dihapus."
             >
-              <Lock size={15}/>
+              <Lock size={15} />
             </button>
           ) : (
-            <button 
+            <button
               type="button"
-              onClick={() => handleDeleteSingleRow(row)} 
-              className="text-gray-400 hover:text-red-600 hover:bg-red-50 bg-white border border-gray-200 hover:border-red-200 shadow-2xs p-2 rounded-lg flex items-center justify-center transition-colors self-start" 
+              onClick={() => handleDeleteSingleRow(row)}
+              className="text-gray-400 hover:text-red-600 hover:bg-red-50 bg-white border border-gray-200 hover:border-red-200 shadow-2xs p-2 rounded-lg flex items-center justify-center transition-colors self-start"
               title="Hapus baris mutasi ini"
             >
-              <Trash2 size={16}/>
+              <Trash2 size={16} />
             </button>
           )}
         </div>
@@ -1994,32 +1993,32 @@ export default function RekonBankTab({
             Pantau status mutasi bank dalam format kalender dan cocokkan dengan data pendapatan dashboard / API.
           </p>
         </div>
-        
+
         <div className="flex flex-wrap gap-2 items-center w-full lg:w-auto">
           {/* View Mode Toggle */}
           <div className="flex bg-gray-100 p-1 rounded-xl border border-gray-200 shadow-2xs">
-            <button 
+            <button
               type="button"
               onClick={() => setViewMode('calendar')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${viewMode === 'calendar' ? 'bg-white text-blue-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'}`}
             >
-              <Calendar size={14}/> Kalender
+              <Calendar size={14} /> Kalender
             </button>
-            <button 
+            <button
               type="button"
               onClick={() => setViewMode('list')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${viewMode === 'list' ? 'bg-white text-blue-700 shadow-xs' : 'text-gray-600 hover:text-gray-900'}`}
             >
-              <ListFilter size={14}/> Semua Daftar
+              <ListFilter size={14} /> Semua Daftar
             </button>
           </div>
 
           {/* Tarik API Bar */}
           <div className="flex flex-col sm:flex-row items-center gap-1.5 bg-indigo-50 p-1.5 rounded-xl shadow-2xs border border-indigo-100">
-            <input 
-              type="date" 
-              value={apiDate} 
-              onChange={e => setApiDate(e.target.value)} 
+            <input
+              type="date"
+              value={apiDate}
+              onChange={e => setApiDate(e.target.value)}
               className="px-2 py-1.5 rounded-lg border border-indigo-200 text-xs sm:text-sm text-indigo-900 bg-white shadow-2xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
               title="Filter Tanggal API"
             />
@@ -2036,9 +2035,9 @@ export default function RekonBankTab({
           </div>
 
           {/* Cloud Sync */}
-          <button 
-            type="button" 
-            onClick={() => onRefreshCloud && onRefreshCloud()} 
+          <button
+            type="button"
+            onClick={() => onRefreshCloud && onRefreshCloud()}
             className="bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 px-3 py-2 rounded-xl font-bold flex items-center gap-1.5 transition-colors shadow-2xs text-xs sm:text-sm cursor-pointer"
             title="Tarik dan samakan data mutasi & rekon langsung dari Server Pusat"
           >
@@ -2053,12 +2052,12 @@ export default function RekonBankTab({
           </label>
 
           {/* Clear CSV / Filtered */}
-          <button 
+          <button
             type="button"
-            onClick={handleToolbarDelete} 
-            className="bg-red-50 text-red-600 hover:bg-red-100 p-2 rounded-xl transition-colors border border-red-100 flex items-center gap-1.5 shadow-2xs" 
-            title={selectedBankDates.length > 0 && selectedBankDates[0] !== 'Semua' 
-              ? `Hapus mutasi tanggal terpilih (${selectedBankDates.join(', ')})` 
+            onClick={handleToolbarDelete}
+            className="bg-red-50 text-red-600 hover:bg-red-100 p-2 rounded-xl transition-colors border border-red-100 flex items-center gap-1.5 shadow-2xs"
+            title={selectedBankDates.length > 0 && selectedBankDates[0] !== 'Semua'
+              ? `Hapus mutasi tanggal terpilih (${selectedBankDates.join(', ')})`
               : "Bersihkan Semua Data Mutasi"}
           >
             <Trash2 size={17} />
@@ -2075,29 +2074,29 @@ export default function RekonBankTab({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-3 gap-2">
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="font-black text-indigo-900 text-sm flex items-center gap-2">
-                <Database size={18} className="text-indigo-600"/> {validApiData.length} Bukti Transfer Tersedia dari API
+                <Database size={18} className="text-indigo-600" /> {validApiData.length} Bukti Transfer Tersedia dari API
               </h3>
               <div className="flex items-center gap-1.5 ml-1">
-                <button 
+                <button
                   type="button"
                   onClick={() => setApiFilterStatus('all')}
                   className={'text-[11px] px-2.5 py-0.5 rounded-full font-bold transition-all ' + (apiFilterStatus === 'all' ? 'bg-indigo-600 text-white shadow-2xs' : 'bg-white text-gray-600 hover:bg-indigo-50 border border-gray-200')}
                 >
                   Semua ({validApiData.length})
                 </button>
-                <button 
+                <button
                   type="button"
                   onClick={() => setApiFilterStatus('unmatched')}
                   className={'text-[11px] px-2.5 py-0.5 rounded-full font-bold transition-all flex items-center gap-1 ' + (apiFilterStatus === 'unmatched' ? 'bg-amber-600 text-white shadow-2xs' : 'bg-white text-amber-700 hover:bg-amber-50 border border-amber-200')}
                 >
-                  <AlertCircle size={10}/> Belum Dipasangkan ({validApiData.length - matchedApiCount})
+                  <AlertCircle size={10} /> Belum Dipasangkan ({validApiData.length - matchedApiCount})
                 </button>
-                <button 
+                <button
                   type="button"
                   onClick={() => setApiFilterStatus('matched')}
                   className={'text-[11px] px-2.5 py-0.5 rounded-full font-bold transition-all flex items-center gap-1 ' + (apiFilterStatus === 'matched' ? 'bg-emerald-600 text-white shadow-2xs' : 'bg-white text-emerald-700 hover:bg-emerald-50 border border-emerald-200')}
                 >
-                  <CheckCircle size={10}/> Sudah Dipasangkan ({matchedApiCount})
+                  <CheckCircle size={10} /> Sudah Dipasangkan ({matchedApiCount})
                 </button>
               </div>
             </div>
@@ -2111,7 +2110,7 @@ export default function RekonBankTab({
               const isPromo = item.source === 'Promo';
               const badgeBg = isListrik ? 'bg-amber-100 text-amber-800 border-amber-200' : isPromo ? 'bg-purple-100 text-purple-800 border-purple-200' : 'bg-blue-100 text-blue-800 border-blue-200';
               const nominal = item.jumlahTransferNumeric || (typeof item.jumlahTransfer === 'string' ? Number(item.jumlahTransfer.replace(/[^0-9]/g, '')) : item.jumlahTransfer) || 0;
-              const proofUrl = item.buktiTransferUrl || item.buktiTransferDocUrl || item.pksDriveUrl;
+              const proofUrl = getPreferredApiProofUrl(item);
 
               const matchedInfo = getMatchedInfoForApi(item);
               const isMatched = matchedInfo.isMatched;
@@ -2123,8 +2122,8 @@ export default function RekonBankTab({
               );
 
               return (
-                <div 
-                  key={item.id} 
+                <div
+                  key={item.id}
                   className={'min-w-[250px] max-w-[290px] p-3.5 rounded-xl shadow-2xs border flex flex-col justify-between transition-all ' + (
                     isMatched ? 'bg-gradient-to-b from-emerald-50 to-emerald-100/50 border-emerald-400 ring-2 ring-emerald-300/40 shadow-xs' : 'bg-white border-gray-200 hover:border-amber-300 hover:shadow-sm'
                   )}
@@ -2133,22 +2132,22 @@ export default function RekonBankTab({
                     <div className="flex items-center justify-between mb-1.5 gap-1">
                       <div className="flex items-center gap-1 flex-wrap">
                         <span className={'text-[10px] font-extrabold px-2 py-0.5 rounded-md border flex items-center gap-1 ' + badgeBg}>
-                          {isListrik && <Zap size={10} className="fill-amber-500 text-amber-500"/>}
-                          {isPromo && <Sparkles size={10} className="text-purple-500"/>}
+                          {isListrik && <Zap size={10} className="fill-amber-500 text-amber-500" />}
+                          {isPromo && <Sparkles size={10} className="text-purple-500" />}
                           {item.tipe_transaksi || item.source}
                         </span>
                         {item.listrik_tambahan && !isListrik && (
                           <span className="bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-black px-1.5 py-0.5 rounded flex items-center gap-0.5" title="Termasuk Biaya Listrik Tambahan">
-                            <Zap size={9} className="fill-amber-500 text-amber-500"/> +Listrik
+                            <Zap size={9} className="fill-amber-500 text-amber-500" /> +Listrik
                           </span>
                         )}
                       </div>
-                      
+
                       {isMatched ? (
-                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full border bg-emerald-600 text-white border-emerald-700 flex items-center gap-1 shadow-2xs"><CheckCircle size={10} className="text-emerald-100 fill-emerald-700"/> Sudah Dipasangkan</span>
+                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full border bg-emerald-600 text-white border-emerald-700 flex items-center gap-1 shadow-2xs"><CheckCircle size={10} className="text-emerald-100 fill-emerald-700" /> Sudah Dipasangkan</span>
                       ) : (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-amber-50 text-amber-700 border-amber-200 flex items-center gap-1">
-                          <AlertCircle size={10} className="text-amber-500"/> Belum Dipasangkan
+                          <AlertCircle size={10} className="text-amber-500" /> Belum Dipasangkan
                         </span>
                       )}
                     </div>
@@ -2165,11 +2164,10 @@ export default function RekonBankTab({
                     </div>
 
                     {isMatched && (
-                      <div className={`mt-2 text-[11px] px-2 py-1 rounded-md font-medium flex items-center justify-between gap-1 ${
-                        isMatchedLocked
+                      <div className={`mt-2 text-[11px] px-2 py-1 rounded-md font-medium flex items-center justify-between gap-1 ${isMatchedLocked
                           ? 'bg-indigo-100/90 text-indigo-900 border border-indigo-200'
                           : 'bg-emerald-100/90 text-emerald-900 border border-emerald-200'
-                      }`}>
+                        }`}>
                         <span className="truncate flex items-center gap-1">
                           {isMatchedLocked ? <Lock size={10} className="text-indigo-700 shrink-0" /> : null}
                           {isMatchedLocked ? '✓ Terkunci (Tutup Buku)' : '✓ Terpasang ke mutasi'}
@@ -2182,7 +2180,7 @@ export default function RekonBankTab({
                       </div>
                     )}
                   </div>
-                  
+
                   <div className="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between gap-1.5">
                     <div className={'font-black text-base truncate ' + (isMatched ? 'text-emerald-800' : 'text-indigo-700')}>
                       Rp {formatRp(nominal)}
@@ -2194,7 +2192,7 @@ export default function RekonBankTab({
                             className="text-[11px] font-bold px-2 py-1 rounded-lg flex items-center gap-1 bg-gray-100 text-gray-400 border border-gray-200 shadow-2xs cursor-not-allowed select-none"
                             title="Periode pasangan bukti transfer ini telah Tutup Buku. Status pasangan terkunci permanen."
                           >
-                            <Lock size={11} className="text-gray-400"/> Terkunci
+                            <Lock size={11} className="text-gray-400" /> Terkunci
                           </span>
                         ) : (
                           <button
@@ -2207,19 +2205,19 @@ export default function RekonBankTab({
                             className="text-[11px] font-bold px-2 py-1 rounded-lg flex items-center gap-1 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 transition-colors shadow-2xs cursor-pointer"
                             title="Lepaskan Pasangan Bukti Transfer Ini"
                           >
-                            <RotateCcw size={11}/> Lepas
+                            <RotateCcw size={11} /> Lepas
                           </button>
                         )
                       )}
-                      <button 
-                        type="button" 
-                        onClick={(e) => handleViewProof(e, proofUrl)} 
+                      <button
+                        type="button"
+                        onClick={(e) => handleViewProof(e, proofUrl)}
                         className={'text-xs font-bold px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors cursor-pointer ' + (
                           isMatched ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700'
                         )}
                         title="Lihat Bukti Transfer"
                       >
-                        <LinkIcon size={12}/> Bukti
+                        <LinkIcon size={12} /> Bukti
                       </button>
                     </div>
                   </div>
@@ -2249,7 +2247,7 @@ export default function RekonBankTab({
                 <div className="text-xs text-gray-500 mt-0.5 font-medium">{monthStats.totalCount} transaksi mutasi</div>
               </div>
               <div className="w-11 h-11 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
-                <Database size={22}/>
+                <Database size={22} />
               </div>
             </div>
 
@@ -2258,11 +2256,11 @@ export default function RekonBankTab({
                 <div className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider">Sudah Dipasangkan</div>
                 <div className="text-xl font-black text-emerald-700 mt-0.5">Rp {formatRp(monthStats.pairedAmount)}</div>
                 <div className="text-xs text-emerald-600 mt-0.5 font-bold flex items-center gap-1">
-                  <CheckCircle size={12}/> {monthStats.pairedCount} transaksi selesai
+                  <CheckCircle size={12} /> {monthStats.pairedCount} transaksi selesai
                 </div>
               </div>
               <div className="w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
-                <CheckCircle size={22}/>
+                <CheckCircle size={22} />
               </div>
             </div>
 
@@ -2271,11 +2269,11 @@ export default function RekonBankTab({
                 <div className="text-[11px] font-bold text-amber-700 uppercase tracking-wider">Belum Dipasangkan (Pending)</div>
                 <div className="text-xl font-black text-amber-700 mt-0.5">Rp {formatRp(monthStats.pendingAmount)}</div>
                 <div className="text-xs text-amber-600 mt-0.5 font-bold flex items-center gap-1">
-                  <AlertCircle size={12}/> {monthStats.pendingCount} transaksi pending
+                  <AlertCircle size={12} /> {monthStats.pendingCount} transaksi pending
                 </div>
               </div>
               <div className="w-11 h-11 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center font-bold">
-                <AlertCircle size={22}/>
+                <AlertCircle size={22} />
               </div>
             </div>
           </div>
@@ -2308,7 +2306,7 @@ export default function RekonBankTab({
             <div className="flex flex-col sm:flex-row justify-between items-center gap-4 mb-5 pb-4 border-b border-gray-100">
               <div className="flex items-center gap-2">
                 <button onClick={prevMonth} className="p-2 rounded-xl border border-gray-200 hover:bg-gray-100 text-gray-700 transition-colors shadow-2xs" title="Bulan Sebelumnya">
-                  <ChevronLeft size={20}/>
+                  <ChevronLeft size={20} />
                 </button>
                 <div className="flex items-center gap-2 min-w-[200px] justify-center">
                   <h3 className="text-base sm:text-lg font-black text-gray-800 uppercase tracking-wide text-center">
@@ -2321,7 +2319,7 @@ export default function RekonBankTab({
                   )}
                 </div>
                 <button onClick={nextMonth} className="p-2 rounded-xl border border-gray-200 hover:bg-gray-100 text-gray-700 transition-colors shadow-2xs" title="Bulan Berikutnya">
-                  <ChevronRight size={20}/>
+                  <ChevronRight size={20} />
                 </button>
                 {latestBankDate && (
                   <button onClick={jumpToLatestMonth} className="ml-2 text-xs font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-3 py-2 rounded-xl border border-blue-200 transition-colors">
@@ -2333,10 +2331,10 @@ export default function RekonBankTab({
               {/* Legend status */}
               <div className="flex items-center gap-2.5 text-xs font-bold flex-wrap">
                 <div className="flex items-center gap-1 text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-                  <CheckCircle size={13} className="text-emerald-600"/> Semua Pasang
+                  <CheckCircle size={13} className="text-emerald-600" /> Semua Pasang
                 </div>
                 <div className="flex items-center gap-1 text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
-                  <AlertCircle size={13} className="text-amber-600"/> Ada Belum Pasang
+                  <AlertCircle size={13} className="text-amber-600" /> Ada Belum Pasang
                 </div>
               </div>
             </div>
@@ -2361,7 +2359,7 @@ export default function RekonBankTab({
                 const isToday = d.dateStr === new Date().toISOString().split('T')[0];
                 const isDayLocked = typeof isMonthClosed === 'function' && isMonthClosed(d.dateStr);
                 return (
-                  <div 
+                  <div
                     key={d.dateStr}
                     onClick={() => {
                       setSelectedDate(d.dateStr);
@@ -2369,24 +2367,22 @@ export default function RekonBankTab({
                         setDateStatusFilter('all');
                       }
                     }}
-                    className={`min-h-[85px] sm:min-h-[105px] p-2 rounded-xl border transition-all cursor-pointer flex flex-col justify-between select-none ${
-                      isSelected
+                    className={`min-h-[85px] sm:min-h-[105px] p-2 rounded-xl border transition-all cursor-pointer flex flex-col justify-between select-none ${isSelected
                         ? 'border-blue-600 bg-blue-50/80 shadow-md ring-2 ring-blue-500/30'
                         : d.hasPending
                           ? 'border-amber-200 bg-amber-50/30 hover:border-amber-400 hover:bg-amber-50/70 hover:shadow-2xs'
                           : d.isAllPaired
                             ? 'border-emerald-200 bg-emerald-50/30 hover:border-emerald-400 hover:bg-emerald-50/70 hover:shadow-2xs'
                             : 'border-gray-200 bg-white hover:border-gray-300 hover:bg-gray-50/60'
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className={`text-xs sm:text-sm font-black w-6 h-6 rounded-full flex items-center justify-center ${
-                        isSelected 
-                          ? 'bg-blue-600 text-white' 
-                          : isToday 
-                            ? 'bg-indigo-100 text-indigo-800' 
+                      <span className={`text-xs sm:text-sm font-black w-6 h-6 rounded-full flex items-center justify-center ${isSelected
+                          ? 'bg-blue-600 text-white'
+                          : isToday
+                            ? 'bg-indigo-100 text-indigo-800'
                             : 'text-gray-700'
-                      }`}>
+                        }`}>
                         {d.day}
                       </span>
                       <div className="flex items-center gap-1">
@@ -2407,12 +2403,12 @@ export default function RekonBankTab({
                         <div className="flex flex-wrap gap-1">
                           {d.isAllPaired && (
                             <span className="inline-flex items-center gap-0.5 text-[9px] sm:text-[10px] font-black text-emerald-800 bg-emerald-100/90 px-1.5 py-0.5 rounded-md">
-                              <CheckCircle size={10} className="shrink-0"/> {d.pairedCount} Pasang
+                              <CheckCircle size={10} className="shrink-0" /> {d.pairedCount} Pasang
                             </span>
                           )}
                           {d.hasPending && (
                             <span className="inline-flex items-center gap-0.5 text-[9px] sm:text-[10px] font-black text-amber-800 bg-amber-100/90 px-1.5 py-0.5 rounded-md">
-                              <AlertCircle size={10} className="shrink-0"/> {d.pendingCount} Belum
+                              <AlertCircle size={10} className="shrink-0" /> {d.pendingCount} Belum
                             </span>
                           )}
                           {d.hasPending && d.pairedCount > 0 && (
@@ -2447,7 +2443,7 @@ export default function RekonBankTab({
             <div className="bg-gradient-to-r from-slate-50 to-indigo-50/50 p-4 sm:p-5 border-b border-gray-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <div className="text-xs font-bold uppercase tracking-wider text-indigo-600 mb-1 flex items-center gap-1.5">
-                  <Calendar size={14}/> Detail Mutasi Bank
+                  <Calendar size={14} /> Detail Mutasi Bank
                 </div>
                 <h3 className="text-lg sm:text-xl font-black text-gray-900">
                   {selectedDate ? formatDateIndo(selectedDate) : 'Pilih Tanggal pada Kalender'}
@@ -2468,35 +2464,32 @@ export default function RekonBankTab({
                   <button
                     type="button"
                     onClick={() => setDateStatusFilter('all')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                      dateStatusFilter === 'all' 
-                        ? 'bg-blue-600 text-white shadow-2xs' 
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${dateStatusFilter === 'all'
+                        ? 'bg-blue-600 text-white shadow-2xs'
                         : 'text-gray-600 hover:bg-gray-100'
-                    }`}
+                      }`}
                   >
                     Semua ({activeDateData.rows.length})
                   </button>
                   <button
                     type="button"
                     onClick={() => setDateStatusFilter('pending')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${
-                      dateStatusFilter === 'pending' 
-                        ? 'bg-amber-600 text-white shadow-2xs' 
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${dateStatusFilter === 'pending'
+                        ? 'bg-amber-600 text-white shadow-2xs'
                         : 'text-amber-800 hover:bg-amber-50'
-                    }`}
+                      }`}
                   >
-                    <AlertCircle size={12}/> Belum Dipasangkan ({activeDateData.pendingCount})
+                    <AlertCircle size={12} /> Belum Dipasangkan ({activeDateData.pendingCount})
                   </button>
                   <button
                     type="button"
                     onClick={() => setDateStatusFilter('paired')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${
-                      dateStatusFilter === 'paired' 
-                        ? 'bg-emerald-600 text-white shadow-2xs' 
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${dateStatusFilter === 'paired'
+                        ? 'bg-emerald-600 text-white shadow-2xs'
                         : 'text-emerald-800 hover:bg-emerald-50'
-                    }`}
+                      }`}
                   >
-                    <CheckCircle size={12}/> Sudah Dipasangkan ({activeDateData.pairedCount})
+                    <CheckCircle size={12} /> Sudah Dipasangkan ({activeDateData.pairedCount})
                   </button>
                   {selectedDate && typeof isMonthClosed === 'function' && isMonthClosed(selectedDate) ? (
                     <button
@@ -2505,7 +2498,7 @@ export default function RekonBankTab({
                       className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-gray-400 bg-gray-100 border border-gray-200 flex items-center gap-1 cursor-not-allowed opacity-60 ml-1 select-none"
                       title="Periode tanggal ini telah Tutup Buku. Penghapusan tidak diizinkan."
                     >
-                      <Lock size={12}/> Hapus Terkunci
+                      <Lock size={12} /> Hapus Terkunci
                     </button>
                   ) : (
                     <button
@@ -2514,7 +2507,7 @@ export default function RekonBankTab({
                       className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 border border-red-200 flex items-center gap-1 transition-colors ml-1"
                       title={`Hapus seluruh ${activeDateData.rows.length} mutasi tanggal ini`}
                     >
-                      <Trash2 size={12}/> Hapus Tanggal Ini
+                      <Trash2 size={12} /> Hapus Tanggal Ini
                     </button>
                   )}
                 </div>
@@ -2530,12 +2523,12 @@ export default function RekonBankTab({
                 <div className="p-10 text-center text-gray-500">
                   {activeDateData ? (
                     <div>
-                      <CheckCircle size={36} className="mx-auto text-emerald-400 mb-2"/>
+                      <CheckCircle size={36} className="mx-auto text-emerald-400 mb-2" />
                       <p className="font-bold text-gray-700">Tidak ada mutasi dengan filter ini pada tanggal {formatDateIndo(selectedDate)}.</p>
                     </div>
                   ) : (
                     <div>
-                      <Calendar size={36} className="mx-auto text-gray-300 mb-2"/>
+                      <Calendar size={36} className="mx-auto text-gray-300 mb-2" />
                       <p className="font-bold text-gray-700">Tidak ada mutasi bank pada tanggal {selectedDate || 'ini'}.</p>
                       <p className="text-xs text-gray-400 mt-1">Silakan klik tanggal yang memiliki tanda nominal mutasi pada kalender di atas.</p>
                     </div>
@@ -2555,16 +2548,16 @@ export default function RekonBankTab({
               <div className="flex items-center gap-2 text-gray-600 font-medium text-sm">
                 <Filter size={16} /> Filter Tanggal Mutasi:
               </div>
-              <MultiDateCalendar 
-                uniqueDates={uniqueBankDates} 
-                selectedDates={selectedBankDates} 
-                onChange={setSelectedBankDates} 
+              <MultiDateCalendar
+                uniqueDates={uniqueBankDates}
+                selectedDates={selectedBankDates}
+                onChange={setSelectedBankDates}
               />
               <div className="text-sm text-gray-500 sm:ml-auto text-right flex flex-col sm:items-end gap-1">
                 <div className="flex items-center gap-2">
                   <span>Menampilkan {filteredBankRows.length} dari {bankRows.length} data mutasi</span>
                   {selectedBankDates.length > 0 && selectedBankDates[0] !== 'Semua' && (
-                    <button 
+                    <button
                       type="button"
                       onClick={handleDeleteFilteredDates}
                       className="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-bold px-2.5 py-1 rounded-lg flex items-center gap-1 shadow-2xs transition-colors ml-2"
@@ -2587,14 +2580,14 @@ export default function RekonBankTab({
                 <div className="bg-gray-50 px-6 py-4 border-b border-gray-200 flex justify-between items-center gap-3">
                   <div className="flex items-center gap-3 flex-wrap">
                     <h3 className="font-bold text-gray-800 text-lg flex items-center gap-2">
-                      <Database size={18} className="text-gray-400"/> {dateGroup}
+                      <Database size={18} className="text-gray-400" /> {dateGroup}
                     </h3>
                     {typeof isMonthClosed === 'function' && isMonthClosed(dateGroup) ? (
                       <span className="text-xs text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-lg font-bold flex items-center gap-1 shadow-2xs select-none">
                         <Lock size={12} className="text-indigo-600" /> Tutup Buku
                       </span>
                     ) : (
-                      <button 
+                      <button
                         type="button"
                         onClick={() => handleDeleteDateGroup(dateGroup)}
                         className="text-xs text-red-600 hover:text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 px-2.5 py-1 rounded-lg font-bold flex items-center gap-1 shadow-2xs transition-colors"
@@ -2664,7 +2657,7 @@ export default function RekonBankTab({
                 <div className="text-2xl font-black text-blue-800">Rp {formatRp(splitModal.bankRow.amount)}</div>
               </div>
             </div>
-            
+
             <div className="p-6">
               <div className="space-y-4">
                 {splitModal.allocations.map((alloc) => (
@@ -2689,8 +2682,8 @@ export default function RekonBankTab({
                     </div>
                     <div className="w-full md:flex-[1.2]">
                       <label className="block text-xs font-bold text-gray-600 mb-1">Hubungkan Bukti API</label>
-                      <select 
-                        value={alloc.apiRefId} 
+                      <select
+                        value={alloc.apiRefId}
                         onChange={e => {
                           const selectedId = e.target.value;
                           const itemFound = apiData.find(d => String(d.id) === String(selectedId));
@@ -2703,7 +2696,7 @@ export default function RekonBankTab({
                             if (itemFound.tanggal_transfer) {
                               updateAllocation(alloc.id, 'targetDate', itemFound.tanggal_transfer);
                             }
-                            const foundProof = itemFound.buktiTransferUrl || itemFound.buktiTransferDocUrl || itemFound.pksDriveUrl || itemFound.fileUrl || itemFound.url || '';
+                            const foundProof = getPreferredApiProofUrl(itemFound);
                             if (foundProof) {
                               updateAllocation(alloc.id, 'proofUrl', foundProof);
                             }
@@ -2722,7 +2715,7 @@ export default function RekonBankTab({
                           } else if (!selectedId) {
                             updateAllocation(alloc.id, 'proofUrl', '');
                           }
-                        }} 
+                        }}
                         className="w-full p-2 border border-gray-300 rounded-lg text-sm bg-white text-indigo-700 font-bold"
                       >
                         <option value="">-- Tanpa Bukti API --</option>
@@ -2757,20 +2750,20 @@ export default function RekonBankTab({
                       <input type="number" value={alloc.amount} onChange={e => updateAllocation(alloc.id, 'amount', e.target.value)} className="w-full p-2 border border-gray-300 rounded-lg text-sm font-bold text-right" />
                     </div>
                     <div className="pb-1">
-                      <button onClick={() => removeAllocation(alloc.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-lg"><Trash size={18}/></button>
+                      <button onClick={() => removeAllocation(alloc.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-lg"><Trash size={18} /></button>
                     </div>
                   </div>
                 ))}
               </div>
 
               <button onClick={addAllocation} className="mt-4 flex items-center gap-2 text-blue-600 font-bold text-sm hover:bg-blue-50 px-4 py-2 rounded-lg transition-colors">
-                <Plus size={16}/> Tambah Pecahan Baru
+                <Plus size={16} /> Tambah Pecahan Baru
               </button>
 
               <div className="mt-8 flex justify-end gap-3 border-t border-gray-100 pt-6">
-                <button onClick={() => setSplitModal({isOpen:false})} className="px-6 py-2.5 rounded-xl font-bold text-gray-600 hover:bg-gray-100">Batal</button>
+                <button onClick={() => setSplitModal({ isOpen: false })} className="px-6 py-2.5 rounded-xl font-bold text-gray-600 hover:bg-gray-100">Batal</button>
                 <button onClick={saveSplit} className="px-6 py-2.5 rounded-xl font-bold text-white bg-green-600 hover:bg-green-700 shadow-md flex items-center gap-2">
-                  <CheckCircle size={18}/> Simpan Alokasi
+                  <CheckCircle size={18} /> Simpan Alokasi
                 </button>
               </div>
             </div>
@@ -2786,7 +2779,7 @@ export default function RekonBankTab({
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
             <div className="p-6 border-b border-indigo-100 flex justify-between items-center bg-indigo-50 shrink-0">
               <div>
-                <h3 className="text-lg font-black text-indigo-900 flex items-center gap-2"><LinkIcon size={20}/> Pasangkan dengan Pendapatan Dashboard</h3>
+                <h3 className="text-lg font-black text-indigo-900 flex items-center gap-2"><LinkIcon size={20} /> Pasangkan dengan Pendapatan Dashboard</h3>
                 <p className="text-sm text-indigo-700 mt-1">Mutasi: {linkModal.bankRow.date} | {linkModal.bankRow.description}</p>
               </div>
               <div className="text-right bg-white p-2 px-4 rounded-xl shadow-sm">
@@ -2794,7 +2787,7 @@ export default function RekonBankTab({
                 <div className="text-xl font-black text-indigo-800">Rp {formatRp(linkModal.bankRow.amount)}</div>
               </div>
             </div>
-            
+
             <div className="p-6 overflow-y-auto bg-gray-50 flex-1">
               {/* ============================================================== */}
               {/* 🔴 TAMPILAN PEMILIH TANGGAL BERBENTUK KALENDER INTERAKTIF */}
@@ -2807,8 +2800,8 @@ export default function RekonBankTab({
                       <Calendar size={15} /> Tanggal Dipilih:
                     </div>
                     <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-indigo-600 text-white shadow-2xs">
-                      {linkModalFilterDate === 'Semua' 
-                        ? `Semua Tanggal (${unlinkedItems.length} item)` 
+                      {linkModalFilterDate === 'Semua'
+                        ? `Semua Tanggal (${unlinkedItems.length} item)`
                         : formatDateIndo(linkModalFilterDate)}
                     </span>
                   </div>
@@ -2818,11 +2811,10 @@ export default function RekonBankTab({
                     <button
                       type="button"
                       onClick={() => setLinkModalFilterDate('Semua')}
-                      className={`text-xs px-2.5 py-1 rounded-lg font-bold transition-all ${
-                        linkModalFilterDate === 'Semua'
+                      className={`text-xs px-2.5 py-1 rounded-lg font-bold transition-all ${linkModalFilterDate === 'Semua'
                           ? 'bg-indigo-700 text-white shadow-2xs'
                           : 'bg-white text-gray-600 hover:bg-indigo-50 border border-gray-200'
-                      }`}
+                        }`}
                     >
                       Semua Tanggal
                     </button>
@@ -2835,11 +2827,10 @@ export default function RekonBankTab({
                           const parts = linkBankDates.h1.split('-');
                           if (parts.length === 3) setLinkModalCalendarMonth(new Date(Number(parts[0]), Number(parts[1]) - 1, 1));
                         }}
-                        className={`text-xs px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 ${
-                          linkModalFilterDate === linkBankDates.h1
+                        className={`text-xs px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 ${linkModalFilterDate === linkBankDates.h1
                             ? 'bg-blue-600 text-white shadow-2xs'
                             : 'bg-white text-blue-700 hover:bg-blue-50 border border-blue-200'
-                        }`}
+                          }`}
                         title="Pilih transaksi pendapatan H-1 sebelum uang masuk"
                       >
                         <span className="bg-blue-100 text-blue-800 text-[10px] px-1 rounded font-black">H-1</span>
@@ -2860,11 +2851,10 @@ export default function RekonBankTab({
                           const parts = linkBankDates.h2.split('-');
                           if (parts.length === 3) setLinkModalCalendarMonth(new Date(Number(parts[0]), Number(parts[1]) - 1, 1));
                         }}
-                        className={`text-xs px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 ${
-                          linkModalFilterDate === linkBankDates.h2
+                        className={`text-xs px-2.5 py-1 rounded-lg font-bold transition-all flex items-center gap-1 ${linkModalFilterDate === linkBankDates.h2
                             ? 'bg-purple-600 text-white shadow-2xs'
                             : 'bg-white text-purple-700 hover:bg-purple-50 border border-purple-200'
-                        }`}
+                          }`}
                         title="Pilih transaksi pendapatan H-2 sebelum uang masuk"
                       >
                         <span className="bg-purple-100 text-purple-800 text-[10px] px-1 rounded font-black">H-2</span>
@@ -2893,28 +2883,28 @@ export default function RekonBankTab({
                     {/* Navigasi Bulan */}
                     <div className="flex justify-between items-center mb-2.5 pb-2 border-b border-gray-100">
                       <div className="flex items-center gap-1.5 sm:gap-2">
-                        <button 
-                          type="button" 
-                          onClick={prevLinkMonth} 
+                        <button
+                          type="button"
+                          onClick={prevLinkMonth}
                           className="p-1.5 rounded-lg border border-gray-200 hover:bg-gray-100 text-gray-700 transition-colors shadow-2xs"
                           title="Bulan Sebelumnya"
                         >
-                          <ChevronLeft size={16}/>
+                          <ChevronLeft size={16} />
                         </button>
                         <span className="text-xs sm:text-sm font-black text-gray-800 uppercase tracking-wide min-w-[140px] text-center">
                           {linkModalCalendarMonth.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}
                         </span>
-                        <button 
-                          type="button" 
-                          onClick={nextLinkMonth} 
+                        <button
+                          type="button"
+                          onClick={nextLinkMonth}
                           className="p-1.5 rounded-lg border border-gray-200 hover:bg-gray-100 text-gray-700 transition-colors shadow-2xs"
                           title="Bulan Berikutnya"
                         >
-                          <ChevronRight size={16}/>
+                          <ChevronRight size={16} />
                         </button>
-                        <button 
-                          type="button" 
-                          onClick={jumpToBankMonth} 
+                        <button
+                          type="button"
+                          onClick={jumpToBankMonth}
                           className="text-[11px] font-bold text-indigo-700 hover:text-indigo-900 bg-indigo-50 px-2 py-1 rounded-lg border border-indigo-200 ml-1 transition-colors"
                         >
                           Bulan Mutasi
@@ -2951,15 +2941,14 @@ export default function RekonBankTab({
                             type="button"
                             key={d.dateStr}
                             onClick={() => setLinkModalFilterDate(d.dateStr)}
-                            className={`h-10 sm:h-12 p-1 rounded-lg border transition-all flex flex-col justify-between items-center text-left ${
-                              isSelected
+                            className={`h-10 sm:h-12 p-1 rounded-lg border transition-all flex flex-col justify-between items-center text-left ${isSelected
                                 ? 'bg-indigo-600 text-white border-indigo-700 shadow-md ring-2 ring-indigo-400 z-10'
                                 : d.hasExactMatch
                                   ? 'bg-emerald-50 border-emerald-400 hover:bg-emerald-100 text-emerald-950 font-bold shadow-xs ring-1 ring-emerald-300'
                                   : d.hasData
                                     ? 'bg-indigo-50/80 border-indigo-300 hover:bg-indigo-100 hover:border-indigo-500 text-indigo-950 font-bold shadow-2xs'
                                     : 'bg-white border-gray-100 text-gray-400 hover:bg-gray-50 hover:text-gray-700'
-                            }`}
+                              }`}
                             title={d.hasData ? `${d.dateStr}: ${d.count} item (Rp ${formatRp(d.nominal)})` : d.dateStr}
                           >
                             <div className="flex items-center justify-between w-full px-0.5">
@@ -2996,7 +2985,7 @@ export default function RekonBankTab({
                   </div>
                 )}
               </div>
-              
+
               {/* Banner Informasi Validasi Nominal & Mode Gabungan */}
               <div className="mb-3.5 flex flex-col gap-2.5 p-3 rounded-xl bg-slate-100/90 border border-slate-200 text-xs">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -3016,11 +3005,10 @@ export default function RekonBankTab({
                           return next;
                         });
                       }}
-                      className={`px-3 py-1.5 rounded-lg font-extrabold text-xs border transition-all flex items-center gap-1.5 cursor-pointer ${
-                        isMultiLinkMode
+                      className={`px-3 py-1.5 rounded-lg font-extrabold text-xs border transition-all flex items-center gap-1.5 cursor-pointer ${isMultiLinkMode
                           ? 'bg-indigo-600 text-white border-indigo-700 shadow-sm'
                           : 'bg-white text-indigo-700 border-indigo-300 hover:bg-indigo-50'
-                      }`}
+                        }`}
                       title="Aktifkan jika nominal mutasi berasal dari gabungan >1 kategori / tanggal / susulan"
                     >
                       <Plus size={13} />
@@ -3147,17 +3135,16 @@ export default function RekonBankTab({
                     const isCardActive = isMultiLinkMode ? (isSelectedInMulti || fitsMultiRemaining) : isMatch;
 
                     return (
-                      <div 
+                      <div
                         key={`${item.date}_${item.type}_${item.groupKey}`}
-                        className={`text-left p-4 rounded-xl border transition-all relative overflow-hidden flex flex-col justify-between ${
-                          isSelectedInMulti
+                        className={`text-left p-4 rounded-xl border transition-all relative overflow-hidden flex flex-col justify-between ${isSelectedInMulti
                             ? 'bg-indigo-50/70 border-2 border-indigo-600 shadow-md ring-1 ring-indigo-300'
                             : isExactRemaining || (!isMultiLinkMode && isMatch)
                               ? 'bg-white border-2 border-emerald-500 hover:border-emerald-600 shadow-md ring-1 ring-emerald-300'
                               : isCardActive
                                 ? 'bg-white border-2 border-blue-300 hover:border-blue-500 shadow-sm'
                                 : 'bg-gray-50/90 border-gray-200 opacity-60 select-none'
-                        }`}
+                          }`}
                       >
                         {(isExactRemaining || (!isMultiLinkMode && isMatch)) && (
                           <div className="absolute top-0 left-0 w-1.5 h-full bg-emerald-500"></div>
@@ -3264,11 +3251,10 @@ export default function RekonBankTab({
                               <button
                                 type="button"
                                 onClick={() => toggleMultiTarget(item)}
-                                className={`${
-                                  isExactRemaining
+                                className={`${isExactRemaining
                                     ? 'bg-emerald-600 hover:bg-emerald-700'
                                     : 'bg-indigo-600 hover:bg-indigo-700'
-                                } text-white font-black text-xs px-4 py-2 rounded-lg shadow-sm flex items-center gap-1.5 active:scale-95 cursor-pointer`}
+                                  } text-white font-black text-xs px-4 py-2 rounded-lg shadow-sm flex items-center gap-1.5 active:scale-95 cursor-pointer`}
                               >
                                 <Plus size={14} /> {isExactRemaining ? 'Pilih (Pas Sisa!)' : 'Pilih ke Gabungan'}
                               </button>
@@ -3288,7 +3274,7 @@ export default function RekonBankTab({
             </div>
 
             <div className="p-4 border-t border-gray-200 bg-white flex justify-end shrink-0">
-              <button onClick={() => { setIsMultiLinkMode(false); setMultiSelectedTargets([]); setLinkModal({isOpen:false}); }} className="px-6 py-2 rounded-xl font-bold text-gray-600 hover:bg-gray-100 transition-colors">Batal</button>
+              <button onClick={() => { setIsMultiLinkMode(false); setMultiSelectedTargets([]); setLinkModal({ isOpen: false }); }} className="px-6 py-2 rounded-xl font-bold text-gray-600 hover:bg-gray-100 transition-colors">Batal</button>
             </div>
           </div>
         </div>
@@ -3310,7 +3296,7 @@ export default function RekonBankTab({
                   </h3>
                   {isModalRowLocked && (
                     <span className="text-[10px] font-black bg-indigo-100 text-indigo-800 border border-indigo-200 px-2 py-0.5 rounded-full flex items-center gap-1 shadow-2xs">
-                      <Lock size={10} className="text-indigo-600"/> Terkunci
+                      <Lock size={10} className="text-indigo-600" /> Terkunci
                     </span>
                   )}
                 </div>
@@ -3318,10 +3304,10 @@ export default function RekonBankTab({
               <div className="p-6">
                 <div className="mb-4">
                   <label className="block text-xs font-bold text-gray-600 mb-1.5 uppercase tracking-wider">Keterangan / Nama Pentransfer</label>
-                  <textarea 
+                  <textarea
                     value={editModal.proof}
                     disabled={isModalRowLocked}
-                    onChange={e => setEditModal(prev => ({...prev, proof: e.target.value}))}
+                    onChange={e => setEditModal(prev => ({ ...prev, proof: e.target.value }))}
                     className={`w-full border rounded-xl p-3 text-sm outline-none ${isModalRowLocked ? 'bg-gray-100 text-gray-600 border-gray-200 cursor-not-allowed' : 'border-gray-300 focus:ring-2 focus:ring-blue-500'}`}
                     rows={2}
                     placeholder="Contoh: Transfer dari Zainal Abidin PT..."
@@ -3329,22 +3315,22 @@ export default function RekonBankTab({
                 </div>
                 <div className="mb-5">
                   <label className="block text-xs font-bold text-gray-600 mb-1.5 uppercase tracking-wider">Link Bukti Transfer (URL / Google Drive / Gambar)</label>
-                  <input 
+                  <input
                     type="text"
                     disabled={isModalRowLocked}
                     value={editModal.proofUrl || ''}
-                    onChange={e => setEditModal(prev => ({...prev, proofUrl: e.target.value}))}
+                    onChange={e => setEditModal(prev => ({ ...prev, proofUrl: e.target.value }))}
                     className={`w-full border rounded-xl p-2.5 text-sm outline-none font-medium ${isModalRowLocked ? 'bg-gray-100 text-gray-600 border-gray-200 cursor-not-allowed' : 'border-gray-300 focus:ring-2 focus:ring-blue-500'}`}
                     placeholder="https://drive.google.com/... atau https://..."
                   />
                   {editModal.proofUrl && (
                     <div className="mt-1.5 flex items-center gap-3">
-                      <button 
-                        type="button" 
-                        onClick={(e) => handleViewProof(e, editModal.proofUrl)} 
+                      <button
+                        type="button"
+                        onClick={(e) => handleViewProof(e, editModal.proofUrl)}
                         className="text-xs text-blue-600 hover:text-blue-800 font-bold flex items-center gap-1"
                       >
-                        <LinkIcon size={12}/> Uji Buka Link Bukti
+                        <LinkIcon size={12} /> Uji Buka Link Bukti
                       </button>
                       {!isModalRowLocked && (
                         <button
@@ -3352,7 +3338,7 @@ export default function RekonBankTab({
                           onClick={() => setEditModal(prev => ({ ...prev, proofUrl: '' }))}
                           className="text-xs text-red-600 hover:text-red-800 font-bold flex items-center gap-1"
                         >
-                          <Trash2 size={12}/> Hapus Link Bukti
+                          <Trash2 size={12} /> Hapus Link Bukti
                         </button>
                       )}
                     </div>
@@ -3362,7 +3348,7 @@ export default function RekonBankTab({
                 {isModalRowLocked ? (
                   <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-2">
                     <h4 className="text-sm font-bold text-amber-900 mb-1 flex items-center gap-1.5">
-                      <Lock size={16} className="text-amber-700"/> Status Pasangan Terkunci (Tutup Buku)
+                      <Lock size={16} className="text-amber-700" /> Status Pasangan Terkunci (Tutup Buku)
                     </h4>
                     <p className="text-xs text-amber-800 font-medium leading-relaxed">
                       Periode transaksi mutasi atau laporan harian ini telah <b>TUTUP BUKU</b>.
@@ -3371,7 +3357,7 @@ export default function RekonBankTab({
                   </div>
                 ) : (
                   <div className="bg-red-50 border border-red-100 rounded-xl p-4 mb-2">
-                    <h4 className="text-sm font-bold text-red-800 mb-1 flex items-center gap-1.5"><RotateCcw size={16}/> Salah Pasang?</h4>
+                    <h4 className="text-sm font-bold text-red-800 mb-1 flex items-center gap-1.5"><RotateCcw size={16} /> Salah Pasang?</h4>
                     <p className="text-[11px] text-red-700 font-medium mb-3">
                       {editModal.row?.status === 'matched' || editModal.row?.isFromInputBaru || editModal.row?.inputBaruAllocations
                         ? "Mutasi ini dibuat melalui 'Input Baru'. Jika dibatalkan, data pendapatan terkait di dashboard akan otomatis dihapus."
@@ -3384,7 +3370,7 @@ export default function RekonBankTab({
                         : 'Yakin ingin membatalkan status pasangan pada mutasi ini?';
                       if (confirm(confirmMsg)) {
                         if (onUnlinkBankRow) onUnlinkBankRow(editModal.row);
-                        setEditModal({isOpen:false, row:null, proof:'', proofUrl:''});
+                        setEditModal({ isOpen: false, row: null, proof: '', proofUrl: '' });
                       }
                     }} className="text-xs font-bold text-white bg-red-600 hover:bg-red-700 px-3 py-1.5 rounded-lg shadow-sm transition-colors w-full text-center flex items-center justify-center gap-1">
                       <RotateCcw size={14} /> Batalkan Pasangan
@@ -3393,7 +3379,7 @@ export default function RekonBankTab({
                 )}
               </div>
               <div className="p-4 border-t border-gray-100 flex justify-end gap-2 bg-gray-50">
-                <button onClick={() => setEditModal({isOpen:false, row:null, proof:'', proofUrl:''})} className="px-4 py-2 font-bold text-gray-600 hover:bg-gray-200 rounded-xl text-sm transition-colors">
+                <button onClick={() => setEditModal({ isOpen: false, row: null, proof: '', proofUrl: '' })} className="px-4 py-2 font-bold text-gray-600 hover:bg-gray-200 rounded-xl text-sm transition-colors">
                   {isModalRowLocked ? 'Tutup' : 'Batal'}
                 </button>
                 {!isModalRowLocked && (
@@ -3402,7 +3388,7 @@ export default function RekonBankTab({
                     const cleanNextUrl = String(editModal.proofUrl || '').trim();
                     const clearProof = Boolean(prevUrl && !cleanNextUrl);
                     if (onUpdateBankRow) onUpdateBankRow(editModal.row.id, { transferProof: editModal.proof, proofUrl: cleanNextUrl, clearProof });
-                    setEditModal({isOpen:false, row:null, proof:'', proofUrl:''});
+                    setEditModal({ isOpen: false, row: null, proof: '', proofUrl: '' });
                   }} className="px-5 py-2 font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl text-sm transition-colors shadow-sm">Simpan Keterangan</button>
                 )}
               </div>

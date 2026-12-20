@@ -37,11 +37,73 @@ export const setGlobalApiDataCache = (data) => {
   }
 };
 
+export const isPromoApiItem = (item) => {
+  if (!item || typeof item !== 'object') return false;
+  if (String(item.source || '').toLowerCase() === 'promo') return true;
+  if (/promo/i.test(String(item.tipe_transaksi || ''))) return true;
+  if (item.namaPerusahaan && !item.nama_penyewa) return true;
+  return false;
+};
+
+/**
+ * Mengambil URL bukti transfer prioritas dari item API (Fasilitas / Promo).
+ * Khusus Promo & Event, prioritaskan dokumen Google Docs / Google Drive yang sudah diformat
+ * (`buktiTransferDocUrl`) dibanding file gambar bukti transfer mentah (`buktiTransferUrl`).
+ * Untuk Fasilitas & Listrik tetap mempertahankan prioritas semula (`buktiTransferUrl` lebih dulu).
+ */
+export const getPreferredApiProofUrl = (item) => {
+  if (!item || typeof item !== 'object') return '';
+  if (isPromoApiItem(item)) {
+    return (
+      item.buktiTransferDocUrl ||
+      item.buktiTransferDriveUrl ||
+      item.docUrl ||
+      item.driveUrl ||
+      item.buktiTransferUrl ||
+      item.pksDriveUrl ||
+      item.fileUrl ||
+      item.url ||
+      ''
+    );
+  }
+  return (
+    item.buktiTransferUrl ||
+    item.buktiTransferDocUrl ||
+    item.pksDriveUrl ||
+    item.fileUrl ||
+    item.url ||
+    ''
+  );
+};
+
+/**
+ * Memilih URL bukti transfer efektif untuk data yang dihubungkan ke item API.
+ * Jika item API adalah Promo dan punya dokumen Google Docs/Drive (`buktiTransferDocUrl`),
+ * sedangkan URL yang tersimpan sebelumnya masih berupa gambar mentah `buktiTransferUrl` dari item API tersebut,
+ * maka otomatis diarahkan ke dokumen Google Drive yang sudah jadi.
+ */
+export const resolvePreferredSavedProofUrl = (savedUrl, apiItem) => {
+  const cleanSaved = typeof savedUrl === 'string' ? savedUrl.trim() : '';
+  const preferredApi = getPreferredApiProofUrl(apiItem);
+  if (!cleanSaved) return preferredApi;
+  if (
+    apiItem &&
+    isPromoApiItem(apiItem) &&
+    preferredApi &&
+    preferredApi !== cleanSaved &&
+    apiItem.buktiTransferUrl &&
+    cleanSaved === String(apiItem.buktiTransferUrl).trim()
+  ) {
+    return preferredApi;
+  }
+  return cleanSaved;
+};
+
 export const isPaidApiItem = (d) => {
   if (!d) return false;
   const status = (d.status_pembayaran || d.status || '').toLowerCase().trim();
   const isUnpaid = status === 'belum transfer' || status === 'belum bayar' || status === 'batal' || status === 'ditutup';
-  const hasProof = Boolean(d.buktiTransferUrl || d.buktiTransferDocUrl || d.bukti_transfer || d.bukti_transfer_listrik || d.pksDriveUrl || d.fileUrl || d.url);
+  const hasProof = Boolean(d.buktiTransferUrl || d.buktiTransferDocUrl || d.buktiTransferDriveUrl || d.docUrl || d.driveUrl || d.bukti_transfer || d.bukti_transfer_listrik || d.pksDriveUrl || d.fileUrl || d.url);
   if (isUnpaid && !hasProof) return false;
   if (!hasProof && !['sudah transfer', 'lunas', 'sudah lunas', 'menunggu verifikasi'].includes(status)) return false;
   return true;

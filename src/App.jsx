@@ -55,6 +55,7 @@ import {
 } from './utils/securityHelper';
 import { idbGet, idbSet } from './utils/localDbCache';
 import { isFinanceViewerUser } from './utils/roleHelper';
+import { resolvePreferredSavedProofUrl } from './utils/reportDataHelper';
 
 // ==========================================
 // 🔴 FUNGSI PEMANGGILAN API GEMINI (LLM) 
@@ -4541,7 +4542,7 @@ export default function App() {
                           const typeData = dayData[docKey];
 
                           const apiItem = alloc.apiRefId ? safeApis.find(a => String(a.id) === String(alloc.apiRefId)) : null;
-                          const rawProofUrl = alloc.proofUrl || apiItem?.buktiTransferUrl || apiItem?.buktiTransferDocUrl || apiItem?.pksDriveUrl || bankRow.proofUrl || '';
+                          const rawProofUrl = resolvePreferredSavedProofUrl(alloc.proofUrl, apiItem) || bankRow.proofUrl || '';
                           const isBase64Proof = (typeof rawProofUrl === 'string' && rawProofUrl.startsWith('data:image'));
                           // Untuk menjaga performa dan batas 1MB Firestore, URL base64 disimpan pada mutasi bank saja
                           const cleanProofUrl = isBase64Proof ? '' : rawProofUrl;
@@ -4705,7 +4706,7 @@ export default function App() {
                           if (alloc.apiRefId) {
                             matchedApiRefIds.push(alloc.apiRefId);
                             const apiItem = alloc.apiRefId ? safeApis.find(a => String(a.id) === String(alloc.apiRefId)) : null;
-                            const url = alloc.proofUrl || apiItem?.buktiTransferUrl || apiItem?.buktiTransferDocUrl || apiItem?.pksDriveUrl || '';
+                            const url = resolvePreferredSavedProofUrl(alloc.proofUrl, apiItem);
                             if (url) matchedProofUrl = url;
                           }
                         });
@@ -5243,6 +5244,9 @@ export default function App() {
                       const urls = [
                         apiItem.buktiTransferUrl,
                         apiItem.buktiTransferDocUrl,
+                        apiItem.buktiTransferDriveUrl,
+                        apiItem.docUrl,
+                        apiItem.driveUrl,
                         apiItem.pksDriveUrl,
                         apiItem.fileUrl,
                         apiItem.url
