@@ -33,10 +33,41 @@ def add_lan_cors_headers(response):
     response.headers["Access-Control-Allow-Private-Network"] = "true"
     return response
 
-IWM_LOGIN_URL = "https://202.129.187.146:6997/ragunan_iwm/index.php"
-IWM_PERLOKASI_URL = "https://202.129.187.146:6997/ragunan_iwm/index.php?mod=laporan.rekap.perlokasi&sub=rekapPerlokasi&act=view&typ=html"
-IWM_DISKON_URL = "https://202.129.187.146:6997/ragunan_iwm/index.php?mod=laporan.rekap.diskon&sub=rekapDiskon&act=view&typ=html"
-IWM_SETTLEMENT_URL = "https://202.129.187.146:6997/ragunan_iwm/index.php?mod=laporan.rekap.settlement&sub=rekapSettlement&act=view&typ=html"
+IWM_PRIMARY_BASE = "https://202.129.187.146:6997/ragunan_iwm/index.php"
+IWM_FAILOVER_BASE = "https://172.16.25.1/ragunan_iwm/index.php"
+
+IWM_LOGIN_URL = IWM_PRIMARY_BASE
+IWM_PERLOKASI_URL = f"{IWM_PRIMARY_BASE}?mod=laporan.rekap.perlokasi&sub=rekapPerlokasi&act=view&typ=html"
+IWM_DISKON_URL = f"{IWM_PRIMARY_BASE}?mod=laporan.rekap.diskon&sub=rekapDiskon&act=view&typ=html"
+IWM_SETTLEMENT_URL = f"{IWM_PRIMARY_BASE}?mod=laporan.rekap.settlement&sub=rekapSettlement&act=view&typ=html"
+
+IWM_ENDPOINTS = [
+    {
+        "name": "Utama (202.129.187.146:6997)",
+        "host": "202.129.187.146",
+        "port": 6997,
+        "base_url": IWM_PRIMARY_BASE,
+        "login_url": IWM_PRIMARY_BASE,
+        "perlokasi_url": f"{IWM_PRIMARY_BASE}?mod=laporan.rekap.perlokasi&sub=rekapPerlokasi&act=view&typ=html",
+        "diskon_url": f"{IWM_PRIMARY_BASE}?mod=laporan.rekap.diskon&sub=rekapDiskon&act=view&typ=html",
+        "settlement_url": f"{IWM_PRIMARY_BASE}?mod=laporan.rekap.settlement&sub=rekapSettlement&act=view&typ=html",
+    },
+    {
+        "name": "Failover (172.16.25.1)",
+        "host": "172.16.25.1",
+        "port": 443,
+        "base_url": IWM_FAILOVER_BASE,
+        "login_url": (
+            "https://172.16.25.1/ragunan_iwm/index.php"
+            "?mod=core.login&sub=login&act=view&typ=html&login_first=1"
+            "&back_to=https%3A%2F%2F172.16.25.1%2Fragunan_iwm%2Findex.php"
+            "%3Fmod%3Ddashboard.executive%26sub%3DdashboardExecutive%26act%3Dview%26typ%3Dhtml"
+        ),
+        "perlokasi_url": f"{IWM_FAILOVER_BASE}?mod=laporan.rekap.perlokasi&sub=rekapPerlokasi&act=view&typ=html",
+        "diskon_url": f"{IWM_FAILOVER_BASE}?mod=laporan.rekap.diskon&sub=rekapDiskon&act=view&typ=html",
+        "settlement_url": f"{IWM_FAILOVER_BASE}?mod=laporan.rekap.settlement&sub=rekapSettlement&act=view&typ=html",
+    },
+]
 
 IWM_USER = "admintmriwm"
 IWM_PASS = "tmriwm2015"
@@ -86,22 +117,109 @@ def buat_driver_chrome_iwm(use_profile=True):
     options.add_experimental_option("excludeSwitches", ["enable-automation"])
     options.add_experimental_option('useAutomationExtension', False)
 
-    return webdriver.Chrome(options=options)
+    driver = webdriver.Chrome(options=options)
+    driver.set_page_load_timeout(35)
+    driver.set_script_timeout(35)
+    return driver
 
 
-def proses_tarik_data_iwm(tanggal_target):
+def cek_koneksi_tcp(host: str, port: int, timeout: float = 5.0) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except Exception:
+        return False
+
+
+def pastikan_halaman_iwm_sehat(driver, tahap: str = "halaman"):
+    curr_url = (driver.current_url or "").strip()
+    lower_url = curr_url.lower()
+    if not curr_url or lower_url.startswith("chrome-error://") or lower_url == "about:blank":
+        raise RuntimeError(f"Gagal memuat {tahap} (URL: {curr_url or 'kosong'})")
+
+    info = driver.execute_script("""
+        const title = (document.title || '').trim();
+        const bodyText = (document.body ? (document.body.innerText || '') : '').trim();
+        return {
+            title: title,
+            snippet: bodyText.slice(0, 600),
+            bodyLen: bodyText.length,
+            hasIwmDom: Boolean(
+                document.querySelector('input[name="username"], #form_search, table') ||
+                window.location.href.toLowerCase().includes('ragunan_iwm')
+            )
+        };
+    """) or {}
+
+    combined = f"{info.get('title', '')} {info.get('snippet', '')}".lower()
+    error_markers = [
+        "err_connection_refused",
+        "err_connection_timed_out",
+        "err_connection_reset",
+        "err_timed_out",
+        "err_address_unreachable",
+        "err_name_not_resolved",
+        "err_empty_response",
+        "err_network_changed",
+        "err_ssl_",
+        "this site can’t be reached",
+        "this site can't be reached",
+        "situs ini tidak dapat dijangkau",
+        "502 bad gateway",
+        "503 service unavailable",
+        "504 gateway timeout",
+        "500 internal server error",
+    ]
+    for marker in error_markers:
+        if marker in combined:
+            raise RuntimeError(f"Server IWM error pada {tahap} ({marker})")
+
+    if "404 not found" in combined and not info.get("hasIwmDom"):
+        raise RuntimeError(f"Halaman tidak ditemukan (404) pada {tahap}")
+
+    if info.get("bodyLen", 0) == 0 and not info.get("hasIwmDom"):
+        raise RuntimeError(f"Halaman kosong saat memuat {tahap}")
+
+
+def lakukan_login_jika_diperlukan(driver, timeout: int = 5) -> bool:
+    try:
+        user_input = WebDriverWait(driver, timeout).until(
+            EC.presence_of_element_located((By.NAME, "username"))
+        )
+    except Exception:
+        return False
+
+    print("🔑 [IWM] Form login ditemukan, mengisi kredensial...")
+    user_input.clear()
+    user_input.send_keys(IWM_USER)
+
+    try:
+        pass_input = driver.find_element(By.ID, "regularInput")
+    except Exception:
+        pass_input = driver.find_element(By.CSS_SELECTOR, "input[type='password']")
+    pass_input.clear()
+    pass_input.send_keys(IWM_PASS)
+
+    try:
+        submit_btn = driver.find_element(By.XPATH, "//button[@type='submit']")
+    except Exception:
+        submit_btn = driver.find_element(By.CSS_SELECTOR, "input[type='submit']")
+    submit_btn.click()
+    time.sleep(3)
+    return True
+
+
+def _ekstrak_data_dari_endpoint(tanggal_target, endpoint):
     try:
         driver = buat_driver_chrome_iwm(use_profile=True)
     except Exception as e_prof:
         print(f"⚠️ [IWM] Profil utama sedang digunakan proses lain atau terkunci ({e_prof}), membuka sesi Chrome headless baru...")
         driver = buat_driver_chrome_iwm(use_profile=False)
-    
+
     # Hapus jejak webdriver
     driver.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {
         "source": "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
     })
-    
-    wait = WebDriverWait(driver, 30)
 
     # Struktur JSON yang akan dikirim ke aplikasi STSU
     hasil_scraping = {
@@ -126,26 +244,28 @@ def proses_tarik_data_iwm(tanggal_target):
     }
 
     try:
-        print("\n🚀 [IWM] Membuka web portal IWM...")
-        driver.get(IWM_LOGIN_URL)
-        
-        try:
-            user_input = WebDriverWait(driver, 5).until(EC.presence_of_element_located((By.NAME, "username")))
-            print("🔑 [IWM] Form login ditemukan, mengisi kredensial...")
-            user_input.clear()
-            user_input.send_keys(IWM_USER)
-            driver.find_element(By.ID, "regularInput").send_keys(IWM_PASS)
-            driver.find_element(By.XPATH, "//button[@type='submit']").click()
-            time.sleep(3)
-        except:
+        print(f"\n🚀 [IWM] Membuka web portal IWM [{endpoint['name']}]...")
+        driver.get(endpoint["login_url"])
+        pastikan_halaman_iwm_sehat(driver, f"portal login {endpoint['name']}")
+
+        if lakukan_login_jika_diperlukan(driver, timeout=5):
+            pastikan_halaman_iwm_sehat(driver, f"setelah login {endpoint['name']}")
+        else:
+            if "ragunan_iwm" not in (driver.current_url or "").lower():
+                raise RuntimeError(f"Halaman portal IWM tidak dikenali pada {endpoint['name']} ({driver.current_url})")
             print("✅ [IWM] Sesi sudah tersimpan (sudah login), lanjut!")
 
         # -------------------------------------------------------------------------
         # TAHAP 1: REKAP PENDAPATAN PERLOKASI (TIKET REGULER - 1 PARAMETER TANGGAL)
         # -------------------------------------------------------------------------
-        print("🧭 [IWM] Melompat langsung ke URL Laporan -> Rekap Pendapatan Perlokasi...")
-        driver.get(IWM_PERLOKASI_URL)
+        print(f"🧭 [IWM] Melompat langsung ke URL Laporan -> Rekap Pendapatan Perlokasi ({endpoint['name']})...")
+        driver.get(endpoint["perlokasi_url"])
         time.sleep(3)
+        pastikan_halaman_iwm_sehat(driver, "Rekap Pendapatan Perlokasi")
+        if lakukan_login_jika_diperlukan(driver, timeout=2):
+            driver.get(endpoint["perlokasi_url"])
+            time.sleep(3)
+            pastikan_halaman_iwm_sehat(driver, "Rekap Pendapatan Perlokasi (pasca login ulang)")
         
         print(f"📅 [IWM] Mengubah 'Tampilan' menjadi Pendapatan dan Mengisi Tanggal ke: {tanggal_target}")
         
@@ -187,8 +307,9 @@ def proses_tarik_data_iwm(tanggal_target):
         
         print("⏳ [IWM] Menunggu data Perlokasi dimuat (Mode Pendapatan Rupiah)...")
         time.sleep(8)
+        pastikan_halaman_iwm_sehat(driver, "hasil Rekap Pendapatan Perlokasi")
 
-        matrix_perlokasi = driver.execute_script("""
+        perlokasi_result = driver.execute_script("""
             const tables = document.querySelectorAll('table');
             let targetTable = null;
             for (let t of tables) {
@@ -197,13 +318,21 @@ def proses_tarik_data_iwm(tanggal_target):
                     break;
                 }
             }
-            if (!targetTable) return [];
+            if (!targetTable) return { found: false, rows: [] };
             
             const rows = Array.from(targetTable.querySelectorAll('tbody tr'));
-            return rows.map(r => Array.from(r.querySelectorAll('td')).map(td => {
-                const i = td.querySelector('input'); return (i ? i.value : td.textContent).trim();
-            }));
-        """)
+            return {
+                found: true,
+                rows: rows.map(r => Array.from(r.querySelectorAll('td')).map(td => {
+                    const i = td.querySelector('input'); return (i ? i.value : td.textContent).trim();
+                }))
+            };
+        """) or {"found": False, "rows": []}
+
+        if not perlokasi_result.get("found"):
+            raise RuntimeError(f"Tabel Rekap Pendapatan Perlokasi tidak ditemukan pada {endpoint['name']}")
+
+        matrix_perlokasi = perlokasi_result.get("rows") or []
 
         print(f"📊 [IWM] Menyusun {len(matrix_perlokasi)} baris data pendapatan...")
         for raw_row in matrix_perlokasi:
@@ -251,9 +380,10 @@ def proses_tarik_data_iwm(tanggal_target):
         # -------------------------------------------------------------------------
         # TAHAP 2: REKAP PENDAPATAN ROMBONGAN (FULL 11 KOLOM STANDAR)
         # -------------------------------------------------------------------------
-        print("🧭 [IWM] Melompat ke URL Laporan -> Rekap Pendapatan Rombongan...")
-        driver.get(IWM_DISKON_URL)
+        print(f"🧭 [IWM] Melompat ke URL Laporan -> Rekap Pendapatan Rombongan ({endpoint['name']})...")
+        driver.get(endpoint["diskon_url"])
         time.sleep(3)
+        pastikan_halaman_iwm_sehat(driver, "Rekap Pendapatan Rombongan")
         
         print(f"📅 [IWM] Mengatur rentang tanggal rombongan ke: {tanggal_target}")
         
@@ -280,6 +410,7 @@ def proses_tarik_data_iwm(tanggal_target):
         
         print("⏳ [IWM] Menunggu data Rombongan dimuat...")
         time.sleep(6)
+        pastikan_halaman_iwm_sehat(driver, "hasil Rekap Pendapatan Rombongan")
 
         try:
             changed_size = driver.execute_script("""
@@ -396,11 +527,12 @@ def proses_tarik_data_iwm(tanggal_target):
             return target ? target.href : null;
         """)
         
-        if settle_href:
+        if settle_href and endpoint["host"] in settle_href:
             driver.get(settle_href)
         else:
-            driver.get(IWM_SETTLEMENT_URL)
+            driver.get(endpoint["settlement_url"])
         time.sleep(3)
+        pastikan_halaman_iwm_sehat(driver, "Rekap Settlement Berjalan")
 
         print(f"📅 [IWM] Mengatur filter tanggal settlement ke: {tanggal_target}")
         driver.execute_script(f"""
@@ -438,6 +570,7 @@ def proses_tarik_data_iwm(tanggal_target):
 
         print("⏳ [IWM] Menunggu data Settlement Transaksi dimuat...")
         time.sleep(6)
+        pastikan_halaman_iwm_sehat(driver, "hasil Rekap Settlement Berjalan")
 
         settlement_matrix = driver.execute_script("""
             const tables = document.querySelectorAll('table');
@@ -478,15 +611,46 @@ def proses_tarik_data_iwm(tanggal_target):
                 print(f"✅ [IWM] Berhasil mengekstrak Settlement: {jml_trx} Transaksi, {p_anak + p_dws} Pengunjung, {kdr} Kendaraan, Rp {nom:,.0f}")
                 break
 
-        print("✅ [IWM] Semua tahapan ekstraksi data IWM selesai dengan sukses! (PDF diunduh/dicetak langsung melalui Web App)")
+        print(f"✅ [IWM] Semua tahapan ekstraksi data IWM selesai dengan sukses melalui {endpoint['name']}! (PDF diunduh/dicetak langsung melalui Web App)")
+        return hasil_scraping
 
     except Exception as e:
-        print(f"❌ [IWM] Error Kritis pada Selenium: {e}")
-        driver.quit()
+        print(f"❌ [IWM] Error pada {endpoint['name']}: {e}")
         raise e
-        
-    driver.quit()
-    return hasil_scraping
+    finally:
+        try:
+            driver.quit()
+        except Exception:
+            pass
+
+
+def proses_tarik_data_iwm(tanggal_target):
+    endpoints_to_try = list(IWM_ENDPOINTS)
+
+    # Pre-check TCP cepat: jika server utama (202) tidak merespons namun failover (172.16.25.1) aktif,
+    # langsung dahulukan server failover agar tidak menunggu timeout panjang di browser.
+    if len(endpoints_to_try) >= 2:
+        primary_ep = endpoints_to_try[0]
+        failover_ep = endpoints_to_try[1]
+        primary_ok = cek_koneksi_tcp(primary_ep["host"], primary_ep["port"], timeout=5.0)
+        if not primary_ok:
+            print(f"⚠️ [IWM] Koneksi TCP ke {primary_ep['name']} gagal/timeout, mengecek {failover_ep['name']}...")
+            if cek_koneksi_tcp(failover_ep["host"], failover_ep["port"], timeout=5.0):
+                print(f"🔄 [IWM] {failover_ep['name']} merespons! Langsung beralih ke server failover...")
+                endpoints_to_try = [failover_ep, primary_ep]
+
+    errors = []
+    for idx, endpoint in enumerate(endpoints_to_try):
+        try:
+            hasil = _ekstrak_data_dari_endpoint(tanggal_target, endpoint)
+            return hasil, endpoint["name"]
+        except Exception as e:
+            errors.append(f"{endpoint['name']}: {e}")
+            if idx + 1 < len(endpoints_to_try):
+                next_ep = endpoints_to_try[idx + 1]
+                print(f"🔄 [IWM] Gagal melalui {endpoint['name']}, mencoba failover ke {next_ep['name']}...")
+
+    raise RuntimeError("Semua server IWM gagal diakses -> " + " | ".join(errors))
 
 
 def get_local_ip():
@@ -509,11 +673,12 @@ def api_tarik_iwm():
     
     try:
         print(f"\n📡 Request IWM masuk dari Web React untuk tanggal: {tanggal}")
-        data = proses_tarik_data_iwm(tanggal)
-        print("✅ Data IWM berhasil ditarik dan dikirim ke Web React!")
+        data, sumber_server = proses_tarik_data_iwm(tanggal)
+        print(f"✅ Data IWM berhasil ditarik ({sumber_server}) dan dikirim ke Web React!")
         return jsonify({
             "status": "success",
             "tanggal": tanggal,
+            "sumber_server": sumber_server,
             "data": data
         })
     except Exception as e:
@@ -546,6 +711,8 @@ if __name__ == '__main__':
     print(f" 👉 Pastikan IP Address ini sudah dimasukkan di Menu Master/Settings:")
     print(f"    {local_ip}")
     print(f" 👉 API ini berjalan di PORT 5001 (http://{local_ip}:5001)")
+    print(f" 👉 Server IWM Utama   : {IWM_PRIMARY_BASE}")
+    print(f" 👉 Server IWM Failover: {IWM_FAILOVER_BASE}")
     print("="*60)
     print(" (Biarkan layar hitam ini terbuka selama Anda merekap IWM)\n")
     
