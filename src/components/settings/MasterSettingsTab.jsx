@@ -27,7 +27,9 @@ import {
   Calendar,
   Copy,
   FileText,
-  Check
+  Check,
+  Globe,
+  ExternalLink
 } from 'lucide-react';
 import { safeString, formatTanggalTtd, getLocalYMD } from '../../utils/formatters';
 import { DEFAULT_SIGNATURES, getClosedMonthsInRange } from '../../utils/signatureResolver';
@@ -94,6 +96,106 @@ export default function MasterSettingsTab({
   const [newHolidayDate, setNewHolidayDate] = useState('');
   const [newHolidayName, setNewHolidayName] = useState('');
   const [holidayError, setHolidayError] = useState('');
+
+  // State Sinkronisasi Otomatis SKB 3 Menteri dari https://www.setneg.go.id/
+  const setnegSyncYearOptions = useMemo(() => {
+    const endYear = Math.max(2035, new Date().getFullYear() + 5);
+    const list = [];
+    for (let y = 2026; y <= endYear; y++) list.push(String(y));
+    return list;
+  }, []);
+  const [setnegSyncYear, setSetnegSyncYear] = useState(() => String(Math.max(2028, new Date().getFullYear() + 1)));
+  const [setnegSyncLoading, setSetnegSyncLoading] = useState(false);
+  const [setnegSyncResult, setSetnegSyncResult] = useState(null);
+  const [setnegSyncError, setSetnegSyncError] = useState('');
+  const [selectedSetnegYmds, setSelectedSetnegYmds] = useState({});
+
+  const effectiveHolidaysLookup = useMemo(() => {
+    const map = { ...TANGGAL_MERAH_DAN_CUTI_BERSAMA };
+    const removed = customHolidays?.removed || {};
+    Object.keys(removed).forEach((ymd) => {
+      if (removed[ymd]) delete map[ymd];
+    });
+    const added = customHolidays?.added || {};
+    Object.keys(added).forEach((ymd) => {
+      if (added[ymd]) map[ymd] = added[ymd];
+    });
+    return map;
+  }, [customHolidays]);
+
+  const handleSyncSkbFromSetneg = async () => {
+    setSetnegSyncLoading(true);
+    setSetnegSyncError('');
+    setSetnegSyncResult(null);
+    setSelectedSetnegYmds({});
+
+    const targetYear = String(setnegSyncYear || '').trim();
+    const endpoints = [`/api/sync-skb-setneg?year=${encodeURIComponent(targetYear)}`];
+    if (
+      typeof window !== 'undefined' &&
+      /^(?:localhost|127\.0\.0\.1)$/i.test(window.location.hostname)
+    ) {
+      endpoints.push(`https://sistem-rekap-tmr.vercel.app/api/sync-skb-setneg?year=${encodeURIComponent(targetYear)}`);
+    }
+
+    let lastError = '';
+    for (const url of endpoints) {
+      try {
+        const res = await fetch(url, { headers: { Accept: 'application/json' } });
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          lastError = `Endpoint sinkronisasi (${res.status}) tidak mengembalikan JSON.`;
+          continue;
+        }
+        const data = await res.json();
+        if (!res.ok || !data?.ok) {
+          lastError = data?.error || `Gagal sinkronisasi dari setneg.go.id (HTTP ${res.status}).`;
+          break;
+        }
+        setSetnegSyncResult(data);
+        if (data.found && Array.isArray(data.holidays)) {
+          const initialSelected = {};
+          data.holidays.forEach((h) => {
+            if (h?.ymd) initialSelected[h.ymd] = true;
+          });
+          setSelectedSetnegYmds(initialSelected);
+        }
+        setSetnegSyncLoading(false);
+        return;
+      } catch (err) {
+        lastError = err?.message || 'Gagal terhubung ke layanan sinkronisasi setneg.go.id.';
+      }
+    }
+
+    setSetnegSyncError(lastError || 'Gagal menghubungi portal setneg.go.id. Periksa koneksi internet Anda atau coba beberapa saat lagi.');
+    setSetnegSyncLoading(false);
+  };
+
+  const handleApplySetnegHolidays = () => {
+    if (!setnegSyncResult?.found || !Array.isArray(setnegSyncResult.holidays)) return;
+    const selectedItems = setnegSyncResult.holidays.filter((h) => h?.ymd && selectedSetnegYmds[h.ymd]);
+    if (selectedItems.length === 0) {
+      setSetnegSyncError('Pilih minimal 1 tanggal dari hasil sinkronisasi untuk disimpan.');
+      return;
+    }
+
+    const nextAdded = { ...(customHolidays?.added || {}) };
+    const nextRemoved = { ...(customHolidays?.removed || {}) };
+    selectedItems.forEach((h) => {
+      nextAdded[h.ymd] = String(h.name || '').trim();
+      delete nextRemoved[h.ymd];
+    });
+
+    if (onUpdateCustomHolidays) {
+      onUpdateCustomHolidays(
+        { added: nextAdded, removed: nextRemoved },
+        `Berhasil menerapkan ${selectedItems.length} tanggal SKB 3 Menteri Tahun ${setnegSyncResult.year} dari setneg.go.id & disimpan ke Cloud!`
+      );
+    }
+    setHolidayYearFilter(String(setnegSyncResult.year));
+    setSetnegSyncResult(null);
+    setSetnegSyncError('');
+  };
 
   const holidayYears = useMemo(() => {
     const years = new Set(['2025', '2026', '2027']);
@@ -1372,6 +1474,220 @@ export default function MasterSettingsTab({
                     </p>
                   </div>
                 </div>
+              </div>
+
+              {/* Panel Sinkronisasi Otomatis SKB 3 Menteri dari setneg.go.id */}
+              <div className="bg-gradient-to-br from-emerald-50/80 via-white to-teal-50/50 rounded-2xl shadow-sm border border-emerald-200 p-6 space-y-4">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div>
+                    <h3 className="text-sm font-black text-emerald-900 uppercase tracking-wider flex items-center gap-2">
+                      <Globe size={18} className="text-emerald-600" /> Sinkronisasi SKB 3 Menteri dari setneg.go.id
+                    </h3>
+                    <p className="text-xs text-gray-600 mt-1 leading-relaxed">
+                      Cari otomatis pengumuman resmi <strong>Hari Libur Nasional & Cuti Bersama</strong> untuk tahun berikutnya langsung dari portal <strong>Kementerian Sekretariat Negara (setneg.go.id)</strong>, tinjau hasilnya, lalu simpan 1 klik ke Cloud.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 bg-white border border-emerald-300 rounded-xl px-3 py-2">
+                      <span className="text-[11px] font-bold text-gray-500 uppercase">Tahun:</span>
+                      <select
+                        value={setnegSyncYear}
+                        onChange={(e) => {
+                          setSetnegSyncYear(e.target.value);
+                          setSetnegSyncError('');
+                        }}
+                        disabled={setnegSyncLoading}
+                        className="text-sm font-black text-emerald-900 bg-transparent outline-none cursor-pointer"
+                      >
+                        {setnegSyncYearOptions.map((yr) => (
+                          <option key={yr} value={yr}>{yr}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleSyncSkbFromSetneg}
+                      disabled={setnegSyncLoading}
+                      className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs sm:text-sm rounded-xl shadow-sm transition-colors flex items-center gap-2 cursor-pointer"
+                    >
+                      <RefreshCw size={15} className={setnegSyncLoading ? 'animate-spin' : ''} />
+                      {setnegSyncLoading ? `Mencari SKB ${setnegSyncYear}...` : `Sinkron SKB ${setnegSyncYear} (setneg.go.id)`}
+                    </button>
+
+                    <a
+                      href={`https://www.setneg.go.id/post/hasilcari?site-search=${encodeURIComponent(`cuti bersama ${setnegSyncYear}`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-2.5 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-xs rounded-xl transition-colors inline-flex items-center gap-1.5"
+                      title="Buka halaman pencarian resmi setneg.go.id di tab baru"
+                    >
+                      <ExternalLink size={14} /> Buka setneg.go.id
+                    </a>
+                  </div>
+                </div>
+
+                {setnegSyncError && (
+                  <div className="bg-red-50 border border-red-200 text-red-700 text-xs font-bold px-3.5 py-2.5 rounded-xl flex items-start gap-2">
+                    <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                    <span>{setnegSyncError}</span>
+                  </div>
+                )}
+
+                {setnegSyncResult && !setnegSyncResult.found && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-900 space-y-2">
+                    <div className="font-black flex items-center gap-1.5 text-amber-950">
+                      <Info size={15} className="text-amber-600 shrink-0" />
+                      <span>{setnegSyncResult.message || `SKB 3 Menteri Tahun ${setnegSyncResult.year} belum tersedia di setneg.go.id.`}</span>
+                    </div>
+                    <p className="text-amber-800 leading-relaxed">
+                      Pemerintah biasanya menerbitkan SKB 3 Menteri tahun berikutnya sekitar bulan <strong>September–Oktober</strong> tahun sebelumnya. Anda dapat mengecek kembali nanti lewat tombol ini, atau klik{' '}
+                      <a
+                        href={setnegSyncResult.searchUrl || `https://www.setneg.go.id/post/hasilcari?site-search=${encodeURIComponent(`cuti bersama ${setnegSyncResult.year}`)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline font-bold text-amber-950 hover:text-emerald-700"
+                      >
+                        pencarian langsung di setneg.go.id
+                      </a>.
+                    </p>
+                  </div>
+                )}
+
+                {setnegSyncResult && setnegSyncResult.found && Array.isArray(setnegSyncResult.holidays) && (() => {
+                  const dayNamesId = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+                  const selectedCount = setnegSyncResult.holidays.filter((h) => selectedSetnegYmds[h.ymd]).length;
+                  const allSelected = selectedCount === setnegSyncResult.holidays.length && setnegSyncResult.holidays.length > 0;
+                  return (
+                    <div className="bg-white border border-emerald-300 rounded-xl overflow-hidden shadow-xs">
+                      <div className="p-4 bg-emerald-50/70 border-b border-emerald-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-black bg-emerald-600 text-white px-2.5 py-0.5 rounded-full">
+                              <CheckCircle size={12} /> Ditemukan di setneg.go.id
+                            </span>
+                            {setnegSyncResult.publishedDate && (
+                              <span className="text-[11px] font-semibold text-gray-500">
+                                Terbit: {setnegSyncResult.publishedDate}
+                              </span>
+                            )}
+                          </div>
+                          <a
+                            href={setnegSyncResult.source}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-sm font-black text-emerald-950 hover:text-emerald-700 underline inline-flex items-center gap-1"
+                          >
+                            <span>{setnegSyncResult.title}</span>
+                            <ExternalLink size={13} className="shrink-0" />
+                          </a>
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                            <span className="px-2 py-0.5 rounded-md bg-white border border-emerald-200 text-emerald-800">
+                              Total: {setnegSyncResult.summary?.total || setnegSyncResult.holidays.length} Hari
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700">
+                              Libur Nasional: {setnegSyncResult.summary?.liburNasional || 0}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800">
+                              Cuti Bersama: {setnegSyncResult.summary?.cutiBersama || 0}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = {};
+                              if (!allSelected) {
+                                setnegSyncResult.holidays.forEach((h) => { next[h.ymd] = true; });
+                              }
+                              setSelectedSetnegYmds(next);
+                            }}
+                            className="px-3 py-2 text-xs font-bold bg-white hover:bg-gray-50 text-gray-700 border border-gray-300 rounded-lg"
+                          >
+                            {allSelected ? 'Batal Pilih Semua' : 'Pilih Semua'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleApplySetnegHolidays}
+                            disabled={selectedCount === 0}
+                            className="px-4 py-2 text-xs font-black bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg shadow-xs flex items-center gap-1.5"
+                          >
+                            <Cloud size={14} /> Terapkan & Simpan ({selectedCount} Tanggal)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSetnegSyncResult(null)}
+                            className="px-3 py-2 text-xs font-bold text-gray-500 hover:text-gray-800 hover:bg-gray-100 rounded-lg"
+                          >
+                            Tutup
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="max-h-72 overflow-y-auto divide-y divide-gray-100">
+                        {setnegSyncResult.holidays.map((item) => {
+                          const dt = parseLocalYMD(item.ymd);
+                          const dow = dt ? dt.getDay() : -1;
+                          const dayName = dow >= 0 ? dayNamesId[dow] : '';
+                          const isWeekday = dow >= 1 && dow <= 5;
+                          const existingName = effectiveHolidaysLookup[item.ymd];
+                          const isExactSame = existingName && existingName.toLowerCase() === String(item.name || '').toLowerCase();
+                          const isChecked = Boolean(selectedSetnegYmds[item.ymd]);
+
+                          return (
+                            <label
+                              key={item.ymd}
+                              className={`px-4 py-2.5 flex items-center justify-between gap-3 cursor-pointer text-xs ${
+                                isChecked ? 'bg-emerald-50/30 hover:bg-emerald-50/60' : 'bg-white hover:bg-gray-50 opacity-60'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={() =>
+                                    setSelectedSetnegYmds((prev) => ({ ...prev, [item.ymd]: !prev[item.ymd] }))
+                                  }
+                                  className="w-4 h-4 rounded accent-emerald-600 cursor-pointer shrink-0"
+                                />
+                                <span className="font-mono font-black px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
+                                  {item.ymd}
+                                </span>
+                                <span className={`font-bold px-2 py-0.5 rounded ${
+                                  isWeekday
+                                    ? 'bg-amber-100 text-amber-900 border border-amber-200'
+                                    : 'bg-gray-100 text-gray-600 border border-gray-200'
+                                }`}>
+                                  {dayName}{isWeekday ? ' (Rp 7.500)' : ' (Weekend)'}
+                                </span>
+                                <span className="font-bold text-gray-800">{item.name}</span>
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                  item.category === 'Cuti Bersama'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-emerald-100 text-emerald-800'
+                                }`}>
+                                  {item.category}
+                                </span>
+                              </div>
+                              <span className={`text-[10px] font-black px-2 py-0.5 rounded-full shrink-0 ${
+                                !existingName
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : isExactSame
+                                    ? 'bg-gray-100 text-gray-600'
+                                    : 'bg-purple-100 text-purple-800'
+                              }`}>
+                                {!existingName ? 'Baru' : isExactSame ? 'Sudah Ada' : 'Update Nama'}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Form Tambah Tanggal Merah / Cuti Bersama Baru */}
