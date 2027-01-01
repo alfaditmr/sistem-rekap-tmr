@@ -442,6 +442,24 @@ export const STSU_TEMPLATES = [
     footerLines: () => []
   },
   {
+    id: 'denda_keterlambatan',
+    label: 'STSU Denda Keterlambatan',
+    test: (t) => /\bdenda\b/.test(t),
+    title: PENGEMBANGAN_USAHA_TITLE,
+    kode: '4.1.04.16.006.00006',
+    heading: ['PENDAPATAN BLUD DARI', 'PENGEMBANGAN USAHA :'],
+    rows: ({ items, subtotal, catName }) => {
+      const note = joinNote(items);
+      return [
+        {
+          lines: [clean(catName) || 'Denda Keterlambatan', ...(note ? [note] : [])],
+          amount: subtotal
+        }
+      ];
+    },
+    footerLines: ({ dateText }) => [`Tanggal ${dateText}`]
+  },
+  {
     id: 'kerjasama',
     label: 'STSU Kerjasama Pihak Lain',
     test: (t) => /kerja ?sama|sewa|pakarindo|laseko|koprimas|dorit|indomaret|minimarket|atm/.test(t),

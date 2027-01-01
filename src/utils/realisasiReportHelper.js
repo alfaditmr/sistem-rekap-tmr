@@ -159,6 +159,11 @@ export const mapTransactionToRealisasiId = ({
   typeKey = 'utama',
   dayOfWeek = null
 }) => {
+  // Khusus Denda Keterlambatan selalu masuk rekening 4.1.04.16.006.00006 (Pendapatan BLUD dari Pengembangan Usaha)
+  if (/\bdenda\b/i.test(`${catName} ${itemName}`)) {
+    return 'blud_pengembangan';
+  }
+
   const matched = matchMasterRekapRow({
     itemName,
     catName,
@@ -177,7 +182,7 @@ export const mapTransactionToRealisasiId = ({
   const combined = `${catName} ${itemName} ${itemNote}`.toLowerCase();
   if (matched.section === 'lain') {
     if (/jasa\s*giro|jagir/i.test(combined)) return 'blud_jasa_giro';
-    if (/listrik|e-?car|ecar|golf\s*car|mobil\s*listrik|sampah|paket\s*wisata|wisata\s*edukasi|bus\s*ragunan/i.test(combined)) {
+    if (/listrik|e-?car|ecar|golf\s*car|mobil\s*listrik|sampah|paket\s*wisata|wisata\s*edukasi|bus\s*ragunan|\bdenda\b/i.test(combined)) {
       return 'blud_pengembangan';
     }
     return 'blud_kerjasama';
