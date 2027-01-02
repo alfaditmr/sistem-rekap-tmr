@@ -63,6 +63,7 @@ import { resolveEffectiveSignatures } from '../../utils/signatureResolver';
 import { isFotoSatwaText, isJuruFotoText } from '../../utils/stsuTemplates';
 import { resolveRekonSusulanPlacement, formatTanggalSusulanId } from '../../utils/rekonSusulanHelper';
 import { buildRealisasiReportData, getLatestRealisasiDataDate } from '../../utils/realisasiReportHelper';
+import { exportRekonChannelPdf, exportRekonSemuaChannelPdf } from '../../utils/rekonPdfExporter';
 import { exportRealisasiMultiSheetExcel } from '../../utils/realisasiExcelExporter';
 
 // 5 Kategori Laporan Utama (Mengacu Folder 'format laporan')
@@ -187,6 +188,7 @@ export default function RekapExcelTab({
 
   // State Fitur Pelimpahan ke Pihak Bank (Rekon 1 & 2)
   const [showPelimpahanModal, setShowPelimpahanModal] = useState(false);
+  const [isExportingRekonPdf, setIsExportingRekonPdf] = useState(false);
 
   // Active Main Category
   const [activeMainCategory, setActiveMainCategory] = useState(() => {
@@ -1301,6 +1303,50 @@ export default function RekapExcelTab({
     document.body.removeChild(link);
   };
 
+  // Handler Download PDF untuk seluruh laporan Rekonsiliasi
+  const handleDownloadRekonPdf = async () => {
+    if (isExportingRekonPdf) return;
+    setIsExportingRekonPdf(true);
+    try {
+      const signatureDateStr = currentReport.signatureDate || getLocalYMD();
+      if (selectedReportType === 'rekon_semua_channel') {
+        const { rows, totals, year, month } = generateAllChannelsRekonData();
+        await exportRekonSemuaChannelPdf({
+          rows,
+          totals,
+          year,
+          month,
+          signatureDateStr,
+          signatures: effectiveSignatures
+        });
+      } else {
+        const reportCat =
+          selectedReportType === 'rekon_ecar'
+            ? 'E-Car'
+            : selectedReportType === 'rekon_foto'
+            ? 'Foto Satwa'
+            : selectedReportType;
+        const { rows, grandTotal, grandTotalTrx, isChannelTarget, year, month } = generateRekonData(reportCat);
+        await exportRekonChannelPdf({
+          reportCat,
+          rows,
+          grandTotal,
+          grandTotalTrx,
+          isChannelTarget,
+          year,
+          month,
+          signatureDateStr,
+          signatures: effectiveSignatures
+        });
+      }
+    } catch (err) {
+      console.error('Gagal membuat PDF Rekonsiliasi:', err);
+      alert('Gagal membuat file PDF Rekonsiliasi: ' + (err?.message || 'Terjadi kesalahan'));
+    } finally {
+      setIsExportingRekonPdf(false);
+    }
+  };
+
   // Handler Download Universal berdasarkan tipe laporan yang aktif
   const handleUniversalDownload = () => {
     switch (selectedReportType) {
@@ -1689,6 +1735,19 @@ export default function RekapExcelTab({
                 title="Buka Fitur Pelimpahan ke Pihak Bank (Rekon 1 & 2)"
               >
                 <Send size={15} /> 📤 Rekon Pelimpahan Bank
+              </button>
+            )}
+
+            {/* Tombol Download PDF khusus seluruh laporan Rekonsiliasi */}
+            {activeReportObj?.category?.id === 'rekon_mitra' && (
+              <button
+                type="button"
+                onClick={handleDownloadRekonPdf}
+                disabled={isExportingRekonPdf}
+                className="bg-rose-500 hover:bg-rose-600 disabled:opacity-60 active:scale-98 text-white px-4 py-2 rounded-xl font-bold shadow-md transition-all flex items-center justify-center gap-2 text-xs w-full sm:w-auto shrink-0 border border-rose-400"
+                title="Unduh laporan rekonsiliasi dalam format PDF siap cetak"
+              >
+                <FileText size={16} /> {isExportingRekonPdf ? 'Membuat PDF...' : 'Download PDF (.pdf)'}
               </button>
             )}
 
