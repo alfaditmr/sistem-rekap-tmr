@@ -3,8 +3,8 @@
  *  1. Rekonsiliasi Per Channel / Jenis (Old Gate, New Gate, TVM, Ticket Online, E-Car, Foto Satwa, dll.) — A4 Portrait
  *  2. Rekonsiliasi Rekap Semua Channel — A4 Landscape
  *
- * Menggunakan pola stage in-flow di (0, 0) + veil overlay pada html2pdf.js agar hasil PDF
- * selalu tajam, proporsional, dan tidak pernah menghasilkan halaman putih kosong.
+ * Menggunakan pola stage in-flow di (0, 0) + veil overlay + tanpa rowspan (kompatibel penuh html2canvas)
+ * agar hasil PDF selalu tajam, simetris, tidak terpotong di sisi kanan, dan header tampil lengkap.
  */
 import { formatRp, formatTanggalTtd, safeString } from './formatters';
 
@@ -39,18 +39,18 @@ const sanitizeFilename = (name = 'REKON') =>
     .trim();
 
 const renderSignatureBlockHtml = (signatureDateStr, signatures = {}) => `
-  <div style="margin-top:16px;display:flex;justify-content:flex-end;page-break-inside:avoid;break-inside:avoid;">
-    <div style="width:255px;text-align:center;font-size:10px;line-height:1.4;color:#0f172a;">
+  <div style="margin-top:14px;display:flex;justify-content:flex-end;page-break-inside:avoid;break-inside:avoid;">
+    <div style="width:245px;text-align:center;font-size:9.5px;line-height:1.35;color:#0f172a;">
       <div>Jakarta, ${escHtml(formatTanggalTtd(signatureDateStr))}</div>
-      <div style="font-weight:700;margin-top:4px;">${escHtml(safeString(signatures.leftRole || 'Kepala Seksi Pelayanan dan Informasi'))}</div>
-      <div style="height:56px;"></div>
+      <div style="font-weight:700;margin-top:3px;">${escHtml(safeString(signatures.leftRole || 'Kepala Seksi Pelayanan dan Informasi'))}</div>
+      <div style="height:50px;"></div>
       <div style="font-weight:700;text-decoration:underline;">${escHtml(safeString(signatures.leftName || ''))}</div>
       <div>NIP. ${escHtml(safeString(signatures.leftNip || ''))}</div>
     </div>
   </div>
 `;
 
-const runHtmlToPdf = async ({ html, filename, orientation = 'portrait', captureWidthPx = 720, marginMm = 8 }) => {
+const runHtmlToPdf = async ({ html, filename, orientation = 'portrait', captureWidthPx = 690, marginMm = 8 }) => {
   if (typeof document === 'undefined') return;
   const isPortrait = orientation === 'portrait';
 
@@ -167,6 +167,31 @@ export const exportRekonChannelPdf = async ({
   const titleCat = String(reportCat || 'REKONSILIASI').toUpperCase();
   const filename = `${sanitizeFilename(`REKON ${titleCat} - ${monthName} ${year}`)}.pdf`;
 
+  const colgroupHtml = isChannelTarget
+    ? `
+      <colgroup>
+        <col style="width:4.5%;" />
+        <col style="width:8.5%;" />
+        <col style="width:11%;" />
+        <col style="width:9.5%;" />
+        <col style="width:12.5%;" />
+        <col style="width:14.5%;" />
+        <col style="width:11%;" />
+        <col style="width:28.5%;" />
+      </colgroup>
+    `
+    : `
+      <colgroup>
+        <col style="width:5%;" />
+        <col style="width:9%;" />
+        <col style="width:12%;" />
+        <col style="width:11%;" />
+        <col style="width:16%;" />
+        <col style="width:12%;" />
+        <col style="width:35%;" />
+      </colgroup>
+    `;
+
   const bodyRowsHtml = rows
     .map((r) => {
       const isSus = Boolean(r.isSusulan || r.uraian === 'Susulan');
@@ -174,70 +199,76 @@ export const exportRekonChannelPdf = async ({
       const pelimpahanText = r.nominal > 0 || r.uraian === 'Susulan' ? safeString(r.pelimpahan) : '';
       return `
         <tr style="${bgStyle}page-break-inside:avoid;break-inside:avoid;">
-          <td style="border:1px solid #64748b;padding:3px 4px;text-align:center;">${escHtml(r.no)}</td>
-          <td style="border:1px solid #64748b;padding:3px 4px;text-align:center;">${escHtml(safeString(r.hari))}</td>
-          <td style="border:1px solid #64748b;padding:3px 4px;text-align:center;white-space:nowrap;">${escHtml(safeString(r.tanggal))}</td>
-          <td style="border:1px solid #64748b;padding:3px 5px;text-align:center;">${escHtml(safeString(r.uraian))}</td>
+          <td style="border:1px solid #475569;padding:2.5px 3px;text-align:center;vertical-align:middle;">${escHtml(r.no)}</td>
+          <td style="border:1px solid #475569;padding:2.5px 3px;text-align:center;vertical-align:middle;">${escHtml(safeString(r.hari))}</td>
+          <td style="border:1px solid #475569;padding:2.5px 3px;text-align:center;vertical-align:middle;white-space:nowrap;">${escHtml(safeString(r.tanggal))}</td>
+          <td style="border:1px solid #475569;padding:2.5px 4px;text-align:center;vertical-align:middle;">${escHtml(safeString(r.uraian))}</td>
           ${
             isChannelTarget
-              ? `<td style="border:1px solid #64748b;padding:3px 5px;text-align:right;font-weight:700;color:#312e81;background:#eef2ff;">${
+              ? `<td style="border:1px solid #475569;padding:2.5px 4px;text-align:right;vertical-align:middle;font-weight:700;color:#312e81;background:#eef2ff;">${
                   r.trxQty > 0 ? escHtml(r.trxQty.toLocaleString('id-ID')) : '-'
                 }</td>`
               : ''
           }
-          <td style="border:1px solid #64748b;padding:3px 5px;text-align:right;font-weight:600;white-space:nowrap;">${
+          <td style="border:1px solid #475569;padding:2.5px 5px;text-align:right;vertical-align:middle;font-weight:600;white-space:nowrap;">${
             r.nominal > 0 ? escHtml(formatRp(r.nominal)) : ''
           }</td>
-          <td style="border:1px solid #64748b;padding:3px 4px;text-align:center;white-space:nowrap;">${escHtml(pelimpahanText)}</td>
-          <td style="border:1px solid #64748b;padding:3px 5px;text-align:left;font-style:italic;color:#334155;">${escHtml(safeString(r.keterangan))}</td>
+          <td style="border:1px solid #475569;padding:2.5px 3px;text-align:center;vertical-align:middle;white-space:nowrap;">${escHtml(pelimpahanText)}</td>
+          <td style="border:1px solid #475569;padding:2.5px 5px;text-align:left;vertical-align:middle;font-style:italic;color:#334155;word-wrap:break-word;overflow-wrap:break-word;">${escHtml(safeString(r.keterangan))}</td>
         </tr>
       `;
     })
     .join('');
 
+  // Catatan: Hindari rowspan di <thead> karena html2canvas sering menghilangkan teks pada sel rowspan.
+  // Sebagai gantinya gunakan 2 baris header dengan border-bottom:none / border-top:none.
   const html = `
-    <div style="width:720px;background:#ffffff;color:#0f172a;font-family:Arial,Helvetica,sans-serif;padding:4px 2px;box-sizing:border-box;">
-      <div style="margin-bottom:10px;line-height:1.35;">
-        <div style="font-size:12.5px;font-weight:800;letter-spacing:0.2px;">REKONSILIASI PENDAPATAN ${escHtml(titleCat)}</div>
-        <div style="font-size:10.5px;font-weight:700;">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN</div>
-        <div style="font-size:10.5px;font-weight:700;">DINAS PERTAMANAN DAN HUTAN KOTA PROVINSI DKI JAKARTA</div>
-        <div style="font-size:10.5px;font-weight:700;margin-top:2px;">BULAN ${escHtml(monthName)} ${escHtml(year)}</div>
+    <div style="width:690px;background:#ffffff;color:#0f172a;font-family:Arial,Helvetica,sans-serif;padding:2px 4px;box-sizing:border-box;">
+      <div style="margin-bottom:8px;line-height:1.35;">
+        <div style="font-size:12px;font-weight:800;letter-spacing:0.2px;">REKONSILIASI PENDAPATAN ${escHtml(titleCat)}</div>
+        <div style="font-size:10px;font-weight:700;">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN</div>
+        <div style="font-size:10px;font-weight:700;">DINAS PERTAMANAN DAN HUTAN KOTA PROVINSI DKI JAKARTA</div>
+        <div style="font-size:10px;font-weight:700;margin-top:2px;">BULAN ${escHtml(monthName)} ${escHtml(year)}</div>
       </div>
 
-      <table style="width:100%;border-collapse:collapse;font-size:9px;color:#0f172a;">
+      <table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:8.5px;line-height:1.25;color:#0f172a;">
+        ${colgroupHtml}
         <thead>
           <tr style="background:#e2e8f0;font-weight:700;">
-            <th rowspan="2" style="border:1px solid #475569;padding:4px 3px;text-align:center;width:28px;">No</th>
-            <th colspan="2" style="border:1px solid #475569;padding:4px 4px;text-align:center;">Transaksi</th>
-            <th rowspan="2" style="border:1px solid #475569;padding:4px 4px;text-align:center;width:62px;">Uraian</th>
-            <th colspan="${isChannelTarget ? 3 : 2}" style="border:1px solid #475569;padding:4px 4px;text-align:center;">Pelimpahan</th>
-            <th rowspan="2" style="border:1px solid #475569;padding:4px 5px;text-align:center;min-width:130px;">Keterangan</th>
+            <th style="border:1px solid #334155;border-bottom:none;padding:5px 2px 1px 2px;text-align:center;vertical-align:bottom;">No</th>
+            <th colspan="2" style="border:1px solid #334155;padding:4px 3px;text-align:center;vertical-align:middle;">Transaksi</th>
+            <th style="border:1px solid #334155;border-bottom:none;padding:5px 2px 1px 2px;text-align:center;vertical-align:bottom;">Uraian</th>
+            <th colspan="${isChannelTarget ? 3 : 2}" style="border:1px solid #334155;padding:4px 3px;text-align:center;vertical-align:middle;">Pelimpahan</th>
+            <th style="border:1px solid #334155;border-bottom:none;padding:5px 4px 1px 4px;text-align:center;vertical-align:bottom;">Keterangan</th>
           </tr>
           <tr style="background:#f1f5f9;font-weight:700;">
-            <th style="border:1px solid #475569;padding:4px 4px;text-align:center;width:54px;">Hari</th>
-            <th style="border:1px solid #475569;padding:4px 4px;text-align:center;width:68px;">Tanggal</th>
+            <th style="border:1px solid #334155;border-top:none;background:#e2e8f0;padding:1px 2px 4px 2px;">&nbsp;</th>
+            <th style="border:1px solid #334155;padding:4px 2px;text-align:center;vertical-align:middle;">Hari</th>
+            <th style="border:1px solid #334155;padding:4px 2px;text-align:center;vertical-align:middle;">Tanggal</th>
+            <th style="border:1px solid #334155;border-top:none;background:#e2e8f0;padding:1px 2px 4px 2px;">&nbsp;</th>
             ${
               isChannelTarget
-                ? '<th style="border:1px solid #475569;padding:4px 4px;text-align:right;background:#e0e7ff;color:#1e1b4b;width:82px;">Jumlah Transaksi (Trx)</th>'
+                ? '<th style="border:1px solid #334155;padding:4px 3px;text-align:center;vertical-align:middle;background:#e0e7ff;color:#1e1b4b;">Jumlah<br/>Transaksi (Trx)</th>'
                 : ''
             }
-            <th style="border:1px solid #475569;padding:4px 5px;text-align:right;width:88px;">Nominal ( RP )</th>
-            <th style="border:1px solid #475569;padding:4px 4px;text-align:center;width:68px;">Tanggal</th>
+            <th style="border:1px solid #334155;padding:4px 3px;text-align:center;vertical-align:middle;">Nominal ( RP )</th>
+            <th style="border:1px solid #334155;padding:4px 2px;text-align:center;vertical-align:middle;">Tanggal</th>
+            <th style="border:1px solid #334155;border-top:none;background:#e2e8f0;padding:1px 4px 4px 4px;">&nbsp;</th>
           </tr>
         </thead>
         <tbody>
           ${bodyRowsHtml}
           <tr style="background:#e0e7ff;font-weight:800;page-break-inside:avoid;break-inside:avoid;">
-            <td colspan="4" style="border:1px solid #475569;padding:5px 6px;text-align:right;color:#1e1b4b;">TOTAL</td>
+            <td colspan="4" style="border:1px solid #334155;padding:4.5px 6px;text-align:right;vertical-align:middle;color:#1e1b4b;">TOTAL</td>
             ${
               isChannelTarget
-                ? `<td style="border:1px solid #475569;padding:5px 5px;text-align:right;color:#1e1b4b;background:#c7d2fe;">${
+                ? `<td style="border:1px solid #334155;padding:4.5px 4px;text-align:right;vertical-align:middle;color:#1e1b4b;background:#c7d2fe;">${
                     grandTotalTrx > 0 ? `${escHtml(grandTotalTrx.toLocaleString('id-ID'))} Trx` : '-'
                   }</td>`
                 : ''
             }
-            <td style="border:1px solid #475569;padding:5px 5px;text-align:right;color:#1e1b4b;white-space:nowrap;">${escHtml(formatRp(grandTotal))}</td>
-            <td colspan="2" style="border:1px solid #475569;padding:5px 5px;"></td>
+            <td style="border:1px solid #334155;padding:4.5px 5px;text-align:right;vertical-align:middle;color:#1e1b4b;white-space:nowrap;">${escHtml(formatRp(grandTotal))}</td>
+            <td colspan="2" style="border:1px solid #334155;padding:4.5px 4px;"></td>
           </tr>
         </tbody>
       </table>
@@ -250,7 +281,7 @@ export const exportRekonChannelPdf = async ({
     html,
     filename,
     orientation: 'portrait',
-    captureWidthPx: 720,
+    captureWidthPx: 690,
     marginMm: 8
   });
 };
@@ -277,76 +308,94 @@ export const exportRekonSemuaChannelPdf = async ({
       const bgStyle = r.isSusulan ? 'background:#fffbeb;' : '';
       return `
         <tr style="${bgStyle}page-break-inside:avoid;break-inside:avoid;">
-          <td style="border:1px solid #64748b;padding:2.5px 3px;text-align:center;">${escHtml(r.no)}</td>
-          <td style="border:1px solid #64748b;padding:2.5px 3px;text-align:center;">${escHtml(safeString(r.hari))}</td>
-          <td style="border:1px solid #64748b;padding:2.5px 3px;text-align:center;white-space:nowrap;">${escHtml(safeString(r.tanggal))}</td>
-          <td style="border:1px solid #64748b;padding:2.5px 3px;text-align:right;background:#faf5ff;">${escHtml(fmtTrx(r.oldGateTrx))}</td>
-          <td style="border:1px solid #64748b;padding:2.5px 4px;text-align:right;background:#faf5ff;white-space:nowrap;">${escHtml(fmtNom(r.oldGateNominal))}</td>
-          <td style="border:1px solid #64748b;padding:2.5px 3px;text-align:right;background:#eff6ff;">${escHtml(fmtTrx(r.gateTrx))}</td>
-          <td style="border:1px solid #64748b;padding:2.5px 4px;text-align:right;background:#eff6ff;white-space:nowrap;">${escHtml(fmtNom(r.gateNominal))}</td>
-          <td style="border:1px solid #64748b;padding:2.5px 3px;text-align:right;background:#eef2ff;">${escHtml(fmtTrx(r.tvmTrx))}</td>
-          <td style="border:1px solid #64748b;padding:2.5px 4px;text-align:right;background:#eef2ff;white-space:nowrap;">${escHtml(fmtNom(r.tvmNominal))}</td>
-          <td style="border:1px solid #64748b;padding:2.5px 3px;text-align:right;background:#ecfeff;">${escHtml(fmtTrx(r.onlineTrx))}</td>
-          <td style="border:1px solid #64748b;padding:2.5px 4px;text-align:right;background:#ecfeff;white-space:nowrap;">${escHtml(fmtNom(r.onlineNominal))}</td>
-          <td style="border:1px solid #64748b;padding:2.5px 3px;text-align:right;font-weight:700;background:#ecfdf5;">${escHtml(fmtTrx(r.totalTrx))}</td>
-          <td style="border:1px solid #64748b;padding:2.5px 4px;text-align:right;font-weight:700;background:#ecfdf5;white-space:nowrap;">${escHtml(fmtNom(r.totalNominal))}</td>
-          <td style="border:1px solid #64748b;padding:2.5px 4px;text-align:left;font-style:italic;color:#334155;">${escHtml(safeString(r.keterangan))}</td>
+          <td style="border:1px solid #475569;padding:2.5px 2px;text-align:center;vertical-align:middle;">${escHtml(r.no)}</td>
+          <td style="border:1px solid #475569;padding:2.5px 2px;text-align:center;vertical-align:middle;">${escHtml(safeString(r.hari))}</td>
+          <td style="border:1px solid #475569;padding:2.5px 2px;text-align:center;vertical-align:middle;white-space:nowrap;">${escHtml(safeString(r.tanggal))}</td>
+          <td style="border:1px solid #475569;padding:2.5px 3px;text-align:right;vertical-align:middle;background:#faf5ff;">${escHtml(fmtTrx(r.oldGateTrx))}</td>
+          <td style="border:1px solid #475569;padding:2.5px 4px;text-align:right;vertical-align:middle;background:#faf5ff;white-space:nowrap;">${escHtml(fmtNom(r.oldGateNominal))}</td>
+          <td style="border:1px solid #475569;padding:2.5px 3px;text-align:right;vertical-align:middle;background:#eff6ff;">${escHtml(fmtTrx(r.gateTrx))}</td>
+          <td style="border:1px solid #475569;padding:2.5px 4px;text-align:right;vertical-align:middle;background:#eff6ff;white-space:nowrap;">${escHtml(fmtNom(r.gateNominal))}</td>
+          <td style="border:1px solid #475569;padding:2.5px 3px;text-align:right;vertical-align:middle;background:#eef2ff;">${escHtml(fmtTrx(r.tvmTrx))}</td>
+          <td style="border:1px solid #475569;padding:2.5px 4px;text-align:right;vertical-align:middle;background:#eef2ff;white-space:nowrap;">${escHtml(fmtNom(r.tvmNominal))}</td>
+          <td style="border:1px solid #475569;padding:2.5px 3px;text-align:right;vertical-align:middle;background:#ecfeff;">${escHtml(fmtTrx(r.onlineTrx))}</td>
+          <td style="border:1px solid #475569;padding:2.5px 4px;text-align:right;vertical-align:middle;background:#ecfeff;white-space:nowrap;">${escHtml(fmtNom(r.onlineNominal))}</td>
+          <td style="border:1px solid #475569;padding:2.5px 3px;text-align:right;vertical-align:middle;font-weight:700;background:#ecfdf5;">${escHtml(fmtTrx(r.totalTrx))}</td>
+          <td style="border:1px solid #475569;padding:2.5px 4px;text-align:right;vertical-align:middle;font-weight:700;background:#ecfdf5;white-space:nowrap;">${escHtml(fmtNom(r.totalNominal))}</td>
+          <td style="border:1px solid #475569;padding:2.5px 4px;text-align:left;vertical-align:middle;font-style:italic;color:#334155;word-wrap:break-word;overflow-wrap:break-word;">${escHtml(safeString(r.keterangan))}</td>
         </tr>
       `;
     })
     .join('');
 
   const html = `
-    <div style="width:1040px;background:#ffffff;color:#0f172a;font-family:Arial,Helvetica,sans-serif;padding:4px 2px;box-sizing:border-box;">
+    <div style="width:1010px;background:#ffffff;color:#0f172a;font-family:Arial,Helvetica,sans-serif;padding:2px 4px;box-sizing:border-box;">
       <div style="margin-bottom:8px;line-height:1.35;">
-        <div style="font-size:12.5px;font-weight:800;letter-spacing:0.2px;">REKONSILIASI PENDAPATAN REKAP SEMUA CHANNEL</div>
+        <div style="font-size:12px;font-weight:800;letter-spacing:0.2px;">REKONSILIASI PENDAPATAN REKAP SEMUA CHANNEL</div>
         <div style="font-size:10px;font-weight:700;">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN</div>
         <div style="font-size:10px;font-weight:700;">DINAS PERTAMANAN DAN HUTAN KOTA PROVINSI DKI JAKARTA</div>
         <div style="font-size:10px;font-weight:700;margin-top:2px;">BULAN ${escHtml(monthName)} ${escHtml(year)}</div>
       </div>
 
-      <table style="width:100%;border-collapse:collapse;font-size:8px;color:#0f172a;">
+      <table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:8px;line-height:1.25;color:#0f172a;">
+        <colgroup>
+          <col style="width:2.6%;" />
+          <col style="width:5.0%;" />
+          <col style="width:6.4%;" />
+          <col style="width:4.2%;" />
+          <col style="width:8.8%;" />
+          <col style="width:4.2%;" />
+          <col style="width:8.8%;" />
+          <col style="width:4.2%;" />
+          <col style="width:8.8%;" />
+          <col style="width:4.2%;" />
+          <col style="width:8.8%;" />
+          <col style="width:4.6%;" />
+          <col style="width:9.4%;" />
+          <col style="width:20.0%;" />
+        </colgroup>
         <thead>
           <tr style="font-weight:700;">
-            <th rowspan="2" style="border:1px solid #475569;padding:3px 2px;text-align:center;background:#e2e8f0;width:22px;">No</th>
-            <th colspan="2" style="border:1px solid #475569;padding:3px 3px;text-align:center;background:#e2e8f0;">Transaksi</th>
-            <th colspan="2" style="border:1px solid #475569;padding:3px 3px;text-align:center;background:#f3e8ff;color:#581c87;">Old Gate (IWM)</th>
-            <th colspan="2" style="border:1px solid #475569;padding:3px 3px;text-align:center;background:#dbeafe;color:#1e3a8a;">New Gate (3A)</th>
-            <th colspan="2" style="border:1px solid #475569;padding:3px 3px;text-align:center;background:#e0e7ff;color:#312e81;">Vending TVM (3A)</th>
-            <th colspan="2" style="border:1px solid #475569;padding:3px 3px;text-align:center;background:#cffafe;color:#164e63;">Ticket Online (3A)</th>
-            <th colspan="2" style="border:1px solid #475569;padding:3px 3px;text-align:center;background:#d1fae5;color:#064e3b;">Total Semua Channel</th>
-            <th rowspan="2" style="border:1px solid #475569;padding:3px 4px;text-align:center;background:#e2e8f0;min-width:110px;">Keterangan</th>
+            <th style="border:1px solid #334155;border-bottom:none;padding:4px 2px 1px 2px;text-align:center;vertical-align:bottom;background:#e2e8f0;">No</th>
+            <th colspan="2" style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#e2e8f0;">Transaksi</th>
+            <th colspan="2" style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#f3e8ff;color:#581c87;">Old Gate (IWM)</th>
+            <th colspan="2" style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#dbeafe;color:#1e3a8a;">New Gate (3A)</th>
+            <th colspan="2" style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#e0e7ff;color:#312e81;">Vending TVM (3A)</th>
+            <th colspan="2" style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#cffafe;color:#164e63;">Ticket Online (3A)</th>
+            <th colspan="2" style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#d1fae5;color:#064e3b;">Total Semua Channel</th>
+            <th style="border:1px solid #334155;border-bottom:none;padding:4px 4px 1px 4px;text-align:center;vertical-align:bottom;background:#e2e8f0;">Keterangan</th>
           </tr>
           <tr style="font-weight:700;">
-            <th style="border:1px solid #475569;padding:3px 3px;text-align:center;background:#f1f5f9;">Hari</th>
-            <th style="border:1px solid #475569;padding:3px 3px;text-align:center;background:#f1f5f9;">Tanggal</th>
-            <th style="border:1px solid #475569;padding:3px 3px;text-align:right;background:#faf5ff;">Trx</th>
-            <th style="border:1px solid #475569;padding:3px 3px;text-align:right;background:#faf5ff;">Nominal (Rp)</th>
-            <th style="border:1px solid #475569;padding:3px 3px;text-align:right;background:#eff6ff;">Trx</th>
-            <th style="border:1px solid #475569;padding:3px 3px;text-align:right;background:#eff6ff;">Nominal (Rp)</th>
-            <th style="border:1px solid #475569;padding:3px 3px;text-align:right;background:#eef2ff;">Trx</th>
-            <th style="border:1px solid #475569;padding:3px 3px;text-align:right;background:#eef2ff;">Nominal (Rp)</th>
-            <th style="border:1px solid #475569;padding:3px 3px;text-align:right;background:#ecfeff;">Trx</th>
-            <th style="border:1px solid #475569;padding:3px 3px;text-align:right;background:#ecfeff;">Nominal (Rp)</th>
-            <th style="border:1px solid #475569;padding:3px 3px;text-align:right;background:#d1fae5;">Trx</th>
-            <th style="border:1px solid #475569;padding:3px 3px;text-align:right;background:#d1fae5;">Nominal (Rp)</th>
+            <th style="border:1px solid #334155;border-top:none;background:#e2e8f0;padding:1px 2px 3.5px 2px;">&nbsp;</th>
+            <th style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#f1f5f9;">Hari</th>
+            <th style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#f1f5f9;">Tanggal</th>
+            <th style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#faf5ff;">Trx</th>
+            <th style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#faf5ff;">Nominal (Rp)</th>
+            <th style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#eff6ff;">Trx</th>
+            <th style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#eff6ff;">Nominal (Rp)</th>
+            <th style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#eef2ff;">Trx</th>
+            <th style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#eef2ff;">Nominal (Rp)</th>
+            <th style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#ecfeff;">Trx</th>
+            <th style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#ecfeff;">Nominal (Rp)</th>
+            <th style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#d1fae5;">Trx</th>
+            <th style="border:1px solid #334155;padding:3.5px 2px;text-align:center;vertical-align:middle;background:#d1fae5;">Nominal (Rp)</th>
+            <th style="border:1px solid #334155;border-top:none;background:#e2e8f0;padding:1px 4px 3.5px 4px;">&nbsp;</th>
           </tr>
         </thead>
         <tbody>
           ${bodyRowsHtml}
           <tr style="background:#d1fae5;font-weight:800;page-break-inside:avoid;break-inside:avoid;">
-            <td colspan="3" style="border:1px solid #475569;padding:4px 4px;text-align:center;">TOTAL</td>
-            <td style="border:1px solid #475569;padding:4px 3px;text-align:right;">${escHtml(fmtTrx(totals.oldGateTrx))}</td>
-            <td style="border:1px solid #475569;padding:4px 4px;text-align:right;white-space:nowrap;">${escHtml(fmtNom(totals.oldGateNominal))}</td>
-            <td style="border:1px solid #475569;padding:4px 3px;text-align:right;">${escHtml(fmtTrx(totals.gateTrx))}</td>
-            <td style="border:1px solid #475569;padding:4px 4px;text-align:right;white-space:nowrap;">${escHtml(fmtNom(totals.gateNominal))}</td>
-            <td style="border:1px solid #475569;padding:4px 3px;text-align:right;">${escHtml(fmtTrx(totals.tvmTrx))}</td>
-            <td style="border:1px solid #475569;padding:4px 4px;text-align:right;white-space:nowrap;">${escHtml(fmtNom(totals.tvmNominal))}</td>
-            <td style="border:1px solid #475569;padding:4px 3px;text-align:right;">${escHtml(fmtTrx(totals.onlineTrx))}</td>
-            <td style="border:1px solid #475569;padding:4px 4px;text-align:right;white-space:nowrap;">${escHtml(fmtNom(totals.onlineNominal))}</td>
-            <td style="border:1px solid #475569;padding:4px 3px;text-align:right;">${escHtml(fmtTrx(totals.totalTrx))}</td>
-            <td style="border:1px solid #475569;padding:4px 4px;text-align:right;white-space:nowrap;">${escHtml(formatRp(totals.grandTotalNominal || 0))}</td>
-            <td style="border:1px solid #475569;padding:4px 4px;"></td>
+            <td colspan="3" style="border:1px solid #334155;padding:4px 3px;text-align:center;vertical-align:middle;">TOTAL</td>
+            <td style="border:1px solid #334155;padding:4px 3px;text-align:right;vertical-align:middle;">${escHtml(fmtTrx(totals.oldGateTrx))}</td>
+            <td style="border:1px solid #334155;padding:4px 4px;text-align:right;vertical-align:middle;white-space:nowrap;">${escHtml(fmtNom(totals.oldGateNominal))}</td>
+            <td style="border:1px solid #334155;padding:4px 3px;text-align:right;vertical-align:middle;">${escHtml(fmtTrx(totals.gateTrx))}</td>
+            <td style="border:1px solid #334155;padding:4px 4px;text-align:right;vertical-align:middle;white-space:nowrap;">${escHtml(fmtNom(totals.gateNominal))}</td>
+            <td style="border:1px solid #334155;padding:4px 3px;text-align:right;vertical-align:middle;">${escHtml(fmtTrx(totals.tvmTrx))}</td>
+            <td style="border:1px solid #334155;padding:4px 4px;text-align:right;vertical-align:middle;white-space:nowrap;">${escHtml(fmtNom(totals.tvmNominal))}</td>
+            <td style="border:1px solid #334155;padding:4px 3px;text-align:right;vertical-align:middle;">${escHtml(fmtTrx(totals.onlineTrx))}</td>
+            <td style="border:1px solid #334155;padding:4px 4px;text-align:right;vertical-align:middle;white-space:nowrap;">${escHtml(fmtNom(totals.onlineNominal))}</td>
+            <td style="border:1px solid #334155;padding:4px 3px;text-align:right;vertical-align:middle;">${escHtml(fmtTrx(totals.totalTrx))}</td>
+            <td style="border:1px solid #334155;padding:4px 4px;text-align:right;vertical-align:middle;white-space:nowrap;">${escHtml(formatRp(totals.grandTotalNominal || 0))}</td>
+            <td style="border:1px solid #334155;padding:4px 4px;"></td>
           </tr>
         </tbody>
       </table>
@@ -359,7 +408,7 @@ export const exportRekonSemuaChannelPdf = async ({
     html,
     filename,
     orientation: 'landscape',
-    captureWidthPx: 1040,
+    captureWidthPx: 1010,
     marginMm: 7
   });
 };
