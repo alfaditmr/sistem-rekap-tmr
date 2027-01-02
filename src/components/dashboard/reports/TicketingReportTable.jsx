@@ -472,7 +472,7 @@ export default function TicketingReportTable({ reportType, data, channelData }) 
       <div className="w-full">
         {/* Toggle Mode */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 p-3 bg-gray-50 border-b border-gray-200">
-          <div className="text-xs font-bold text-gray-700">Laporan Rekapitulasi E-Ticketing & Asuransi (Rupiah)</div>
+          <div className="text-xs font-bold text-gray-700">Laporan Rekapitulasi E-Ticketing (Rupiah)</div>
           <div className="inline-flex rounded-lg border border-gray-300 bg-white p-0.5 shadow-2xs text-xs font-bold">
             <button
               onClick={() => setViewMode('nominal')}
@@ -502,7 +502,7 @@ export default function TicketingReportTable({ reportType, data, channelData }) 
         </div>
 
         {/* KPI Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 bg-gray-50 border-b border-gray-200">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 bg-gray-50 border-b border-gray-200">
           <div className="bg-white p-3 rounded-xl border border-gray-200 shadow-xs flex items-center gap-3">
             <div className="w-10 h-10 rounded-lg bg-green-50 text-green-600 flex items-center justify-center font-bold">
               <DollarSign size={20} />
@@ -510,15 +510,6 @@ export default function TicketingReportTable({ reportType, data, channelData }) 
             <div>
               <div className="text-[11px] font-semibold text-gray-500 uppercase">Total E-Ticketing</div>
               <div className="text-sm font-black text-gray-800">{formatRp(totals.grandTotal)}</div>
-            </div>
-          </div>
-          <div className="bg-white p-3 rounded-xl border border-gray-200 shadow-xs flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
-              <ShieldCheck size={20} />
-            </div>
-            <div>
-              <div className="text-[11px] font-semibold text-gray-500 uppercase">Asuransi Terbit</div>
-              <div className="text-sm font-black text-blue-700">{(totals.asuransiLembar || 0).toLocaleString('id-ID')} Lembar</div>
             </div>
           </div>
           <div className="bg-white p-3 rounded-xl border border-gray-200 shadow-xs flex items-center gap-3">
@@ -556,7 +547,6 @@ export default function TicketingReportTable({ reportType, data, channelData }) 
                 <th className="px-3 py-2 border border-gray-300 text-right font-bold">TSA Satwa Anak</th>
                 <th className="px-3 py-2 border border-gray-300 text-right font-bold">Wahana Tunggang</th>
                 <th className="px-3 py-2 border border-gray-300 text-right font-bold">Kendaraan</th>
-                <th className="px-3 py-2 border border-gray-300 text-center font-bold bg-blue-50 text-blue-900">Asuransi (Lbr)</th>
                 <th className="px-4 py-2 border border-gray-300 text-right font-black bg-amber-100 text-amber-900">Total Pendapatan (Rp)</th>
               </tr>
             </thead>
@@ -572,9 +562,6 @@ export default function TicketingReportTable({ reportType, data, channelData }) 
                   <td className="px-3 py-1.5 border border-gray-300 text-right font-mono">{r.tsa > 0 ? formatRp(r.tsa) : '-'}</td>
                   <td className="px-3 py-1.5 border border-gray-300 text-right font-mono">{r.wahana > 0 ? formatRp(r.wahana) : '-'}</td>
                   <td className="px-3 py-1.5 border border-gray-300 text-right font-mono">{r.kendaraan > 0 ? formatRp(r.kendaraan) : '-'}</td>
-                  <td className="px-3 py-1.5 border border-gray-300 text-center font-bold bg-blue-50/30 font-mono text-blue-800">
-                    {r.asuransiLembar > 0 ? r.asuransiLembar.toLocaleString('id-ID') : '-'}
-                  </td>
                   <td className="px-4 py-1.5 border border-gray-300 text-right font-bold text-gray-900 font-mono">
                     {r.total > 0 ? formatRp(r.total) : '-'}
                   </td>
@@ -589,9 +576,6 @@ export default function TicketingReportTable({ reportType, data, channelData }) 
                 <td className="px-3 py-2 border border-gray-300 text-right font-mono">{formatRp(totals.tsa)}</td>
                 <td className="px-3 py-2 border border-gray-300 text-right font-mono">{formatRp(totals.wahana)}</td>
                 <td className="px-3 py-2 border border-gray-300 text-right font-mono">{formatRp(totals.kendaraan)}</td>
-                <td className="px-3 py-2 border border-gray-300 text-center font-bold text-blue-900 font-mono bg-blue-200/50">
-                  {(totals.asuransiLembar || 0).toLocaleString('id-ID')}
-                </td>
                 <td className="px-4 py-2 border border-gray-300 text-right text-emerald-950 font-mono font-black text-xs bg-emerald-300/60">
                   {formatRp(totals.grandTotal)}
                 </td>

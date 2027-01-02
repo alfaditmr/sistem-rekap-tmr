@@ -98,7 +98,7 @@ const REPORT_CATEGORIES = [
     color: 'from-cyan-600 to-blue-800',
     tagColor: 'bg-cyan-100 text-cyan-800',
     reports: [
-      { id: 'eticketing', name: 'Rekap E-Ticketing & Asuransi', subtitle: 'Format INPUT E-TICKETING 2026.xls', formatCode: 'INPUT E-TICKETING 2026.xls' },
+      { id: 'eticketing', name: 'Rekap E-Ticketing', subtitle: 'Format INPUT E-TICKETING 2026.xls', formatCode: 'INPUT E-TICKETING 2026.xls' },
       { id: 'gate_report', name: 'Pendapatan per Pintu / Gate', subtitle: 'Format INPUT NEW GATE 2026.xlsx', formatCode: 'INPUT NEW GATE 2026.xlsx' },
       { id: 'rekap_transaksi_channel', name: 'Rekap Transaksi Setiap Channel (Lembar K-2)', subtitle: 'Rekap Jumlah Transaksi & Fisik 3A (Gate, TVM, Online) & IWM Taping', formatCode: 'LEMBAR K-2 REKON.xlsx' }
     ]
@@ -116,12 +116,12 @@ const REPORT_CATEGORIES = [
   },
   {
     id: 'rekon_mitra',
-    name: 'Rekonsiliasi Mitra',
+    name: 'Rekonsiliasi',
     icon: Scale,
     color: 'from-indigo-600 to-purple-800',
     tagColor: 'bg-indigo-100 text-indigo-800',
     reports: [
-      { id: 'rekon_semua_channel', name: 'Rekon: Rekap Semua Channel', subtitle: 'Rekapitulasi Transaksi & Pendapatan Seluruh Channel Mitra (Old Gate, New Gate, TVM, Online)', formatCode: 'REKON SEMUA CHANNEL 2026.xls' },
+      { id: 'rekon_semua_channel', name: 'Rekon: Rekap Semua Channel', subtitle: 'Rekapitulasi Transaksi & Pendapatan Seluruh Channel (Old Gate, New Gate, TVM, Online)', formatCode: 'REKON SEMUA CHANNEL 2026.xls' },
       { id: 'rekon_ecar', name: 'Rekon: E-Car (Mobil Listrik)', subtitle: 'Format REKON E-CAR 2026.xls', formatCode: 'REKON E-CAR 2026.xls' },
       { id: 'rekon_foto', name: 'Rekon: Jasa Foto Satwa', subtitle: 'Format REKON Foto Satwa 2026.xls', formatCode: 'REKON Foto Satwa 2026.xls' }
     ]
@@ -1203,7 +1203,7 @@ export default function RekapExcelTab({
     <body>
     <table>`;
 
-    html += `<tr><th colspan="15" class="header-title">REKONSILIASI PENDAPATAN REKAP SEMUA CHANNEL MITRA</th></tr>`;
+    html += `<tr><th colspan="15" class="header-title">REKONSILIASI PENDAPATAN REKAP SEMUA CHANNEL</th></tr>`;
     html += `<tr><th colspan="15" class="header-sub">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN</th></tr>`;
     html += `<tr><th colspan="15" class="header-sub">DINAS PERTAMANAN DAN HUTAN KOTA PROVINSI DKI JAKARTA</th></tr>`;
     html += `<tr><th colspan="15" class="header-sub">BULAN ${monthName} ${year}</th></tr>`;

@@ -259,10 +259,10 @@ export const exportEticketingExcel = (data, signatures) => {
   <head>${getHeaderStyles()}</head>
   <body>
     <table>
-      <tr><th colspan="11" class="title-main">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN</th></tr>
-      <tr><th colspan="11" class="title-sub">REKAPITULASI PENDAPATAN E-TICKETING & ASURANSI</th></tr>
-      <tr><th colspan="11" class="title-sub">BULAN ${monthName.toUpperCase()} ${year}</th></tr>
-      <tr><th colspan="11" style="border:none; height:10px;"></th></tr>
+      <tr><th colspan="10" class="title-main">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN</th></tr>
+      <tr><th colspan="10" class="title-sub">REKAPITULASI PENDAPATAN E-TICKETING</th></tr>
+      <tr><th colspan="10" class="title-sub">BULAN ${monthName.toUpperCase()} ${year}</th></tr>
+      <tr><th colspan="10" style="border:none; height:10px;"></th></tr>
       <tr>
         <th class="th-green">Tgl</th>
         <th class="th-green">Hari</th>
@@ -273,7 +273,6 @@ export const exportEticketingExcel = (data, signatures) => {
         <th class="th-green">TSA Satwa Anak (Rp)</th>
         <th class="th-green">Wahana Tunggang (Rp)</th>
         <th class="th-green">Kendaraan (Rp)</th>
-        <th class="th-blue">Asuransi (Lembar)</th>
         <th class="th-amber">Total Pendapatan (Rp)</th>
       </tr>`;
 
@@ -288,7 +287,6 @@ export const exportEticketingExcel = (data, signatures) => {
       <td class="num">${r.tsa > 0 ? formatRp(r.tsa) : ''}</td>
       <td class="num">${r.wahana > 0 ? formatRp(r.wahana) : ''}</td>
       <td class="num">${r.kendaraan > 0 ? formatRp(r.kendaraan) : ''}</td>
-      <td class="num font-bold">${r.asuransiLembar > 0 ? r.asuransiLembar : ''}</td>
       <td class="num font-bold">${r.total > 0 ? formatRp(r.total) : ''}</td>
     </tr>`;
   });
@@ -302,7 +300,6 @@ export const exportEticketingExcel = (data, signatures) => {
     <td class="num font-bold">${formatRp(totals.tsa)}</td>
     <td class="num font-bold">${formatRp(totals.wahana)}</td>
     <td class="num font-bold">${formatRp(totals.kendaraan)}</td>
-    <td class="num font-bold">${totals.asuransiLembar}</td>
     <td class="num font-bold">${formatRp(totals.grandTotal)}</td>
   </tr></table>`;
 
