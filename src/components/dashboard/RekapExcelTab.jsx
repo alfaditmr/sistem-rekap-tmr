@@ -730,6 +730,11 @@ export default function RekapExcelTab({
       slot.susulanList.forEach((sus) => {
         let susPelimpahan = '';
         let susKet = sus.closedOriginKeterangan || '';
+        // Karena kolom Uraian sudah bertuliskan "Susulan", hilangkan kata "Susulan" yang berulang di Keterangan
+        if (/^susulan\s+/i.test(susKet)) {
+          susKet = susKet.replace(/^susulan\s+/i, '').trim();
+          if (susKet) susKet = susKet.charAt(0).toUpperCase() + susKet.slice(1);
+        }
         const sRaw = sus.susSigDate || dateStr;
         const p = sRaw.split('-');
         if (p.length === 3) {
