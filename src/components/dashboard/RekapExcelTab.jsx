@@ -1112,9 +1112,9 @@ export default function RekapExcelTab({
 
     html += `<tr>
         <th rowspan="2" class="table-header">No</th>
-        <th colspan="${isChannelTarget ? 3 : 2}" class="table-header">Transaksi</th>
+        <th colspan="2" class="table-header">Transaksi</th>
         <th rowspan="2" class="table-header">Uraian</th>
-        <th colspan="2" class="table-header">Pelimpahan</th>
+        <th colspan="${isChannelTarget ? 3 : 2}" class="table-header">Pelimpahan</th>
         <th rowspan="2" class="table-header">Keterangan</th>
     </tr>`;
     html += `<tr>
@@ -1130,8 +1130,8 @@ export default function RekapExcelTab({
           <td style="text-align:center;">${r.no}</td>
           <td style="text-align:center;">${safeString(r.hari)}</td>
           <td style="text-align:center;">${safeString(r.tanggal)}</td>
-          ${isChannelTarget ? `<td class="num">${r.trxQty > 0 ? r.trxQty.toLocaleString('id-ID') : '-'}</td>` : ''}
           <td style="text-align:center;">${safeString(r.uraian)}</td>
+          ${isChannelTarget ? `<td class="num">${r.trxQty > 0 ? r.trxQty.toLocaleString('id-ID') : '-'}</td>` : ''}
           <td class="num">${r.nominal > 0 ? formatRp(r.nominal) : ''}</td>
           <td style="text-align:center;">${r.nominal > 0 || r.uraian === 'Susulan' ? safeString(r.pelimpahan) : ''}</td>
           <td>${safeString(r.keterangan)}</td>
@@ -1139,9 +1139,8 @@ export default function RekapExcelTab({
     });
 
     html += `<tr>
-        <td colspan="3" style="text-align:center; font-weight:bold;">TOTAL</td>
+        <td colspan="4" style="text-align:center; font-weight:bold;">TOTAL</td>
         ${isChannelTarget ? `<td class="num" style="font-weight:bold;">${grandTotalTrx > 0 ? grandTotalTrx.toLocaleString('id-ID') : '-'}</td>` : ''}
-        <td style="border:none;"></td>
         <td class="num" style="font-weight:bold;">${formatRp(grandTotal)}</td>
         <td colspan="2"></td>
     </tr>`;
@@ -2259,13 +2258,13 @@ export default function RekapExcelTab({
                       >
                         No
                       </th>
-                      <th colSpan={isChannelTarget ? 3 : 2} className="px-4 py-2 border border-gray-300 bg-gray-200 text-center font-bold text-gray-700">
+                      <th colSpan={2} className="px-4 py-2 border border-gray-300 bg-gray-200 text-center font-bold text-gray-700">
                         Transaksi
                       </th>
                       <th rowSpan={2} className="px-4 py-2 border border-gray-300 bg-gray-200 text-center font-bold text-gray-700">
                         Uraian
                       </th>
-                      <th colSpan={2} className="px-4 py-2 border border-gray-300 bg-gray-200 text-center font-bold text-gray-700">
+                      <th colSpan={isChannelTarget ? 3 : 2} className="px-4 py-2 border border-gray-300 bg-gray-200 text-center font-bold text-gray-700">
                         Pelimpahan
                       </th>
                       <th
@@ -2293,12 +2292,12 @@ export default function RekapExcelTab({
                         </td>
                         <td className="px-4 py-2 border border-gray-300 text-center text-gray-700">{r.hari}</td>
                         <td className="px-4 py-2 border border-gray-300 text-center text-gray-700 font-mono">{r.tanggal}</td>
+                        <td className="px-4 py-2 border border-gray-300 text-center text-gray-700">{r.uraian}</td>
                         {isChannelTarget && (
                           <td className="px-4 py-2 border border-gray-300 text-right font-mono font-bold text-indigo-800 bg-indigo-50/20">
                             {r.trxQty > 0 ? r.trxQty.toLocaleString('id-ID') : '-'}
                           </td>
                         )}
-                        <td className="px-4 py-2 border border-gray-300 text-center text-gray-700">{r.uraian}</td>
                         <td className="px-4 py-2 border border-gray-300 text-right font-medium text-gray-800">
                           {r.nominal > 0 ? formatRp(r.nominal) : ''}
                         </td>
@@ -2336,7 +2335,7 @@ export default function RekapExcelTab({
                     ))}
                     <tr className="bg-indigo-100">
                       <td
-                        colSpan={3}
+                        colSpan={4}
                         className="sticky-col px-4 py-3 border border-indigo-300 text-right font-black text-indigo-900 bg-indigo-100 z-10 shadow-[inset_-1px_0_0_#a5b4fc]"
                       >
                         TOTAL
@@ -2346,7 +2345,6 @@ export default function RekapExcelTab({
                           {grandTotalTrx > 0 ? `${grandTotalTrx.toLocaleString('id-ID')} Trx` : '-'}
                         </td>
                       )}
-                      <td className="border border-indigo-300"></td>
                       <td className="px-4 py-3 border border-indigo-300 text-right font-black text-indigo-900 font-mono">
                         {formatRp(grandTotal)}
                       </td>
