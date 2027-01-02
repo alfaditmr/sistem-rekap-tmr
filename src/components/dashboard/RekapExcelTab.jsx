@@ -485,6 +485,21 @@ export default function RekapExcelTab({
       };
     }
 
+    // Helper penggabungan baris susulan dalam channel yang sama (tanggal transaksi, asal, dan tanggal pelimpahan sama)
+    const pushOrMergeSusulan = (slot, entry) => {
+      const mergeKey = `${entry.docDateStr || ''}|${entry.docTypeKey || ''}|${entry.validDate || ''}|${entry.susSigDate || ''}|${entry.closedOriginKeterangan || ''}`;
+      const existing = slot.susulanList.find((x) => x._mergeKey === mergeKey);
+      if (existing) {
+        existing.val += Number(entry.val || 0);
+        (entry.keys || []).forEach((k) => {
+          if (k && !existing.keys.includes(k)) existing.keys.push(k);
+        });
+        if (!existing.susOfficer && entry.susOfficer) existing.susOfficer = entry.susOfficer;
+      } else {
+        slot.susulanList.push({ ...entry, _mergeKey: mergeKey });
+      }
+    };
+
     // 3. Pindai SEMUA laporan di allReports (agar transaksi di dokumen 'lain', 'lain_1', 'lain_2', maupun 'utama' terbaca)
     Object.keys(allReports || {}).forEach((docDateStr) => {
       const dayAll = allReports[docDateStr];
@@ -532,6 +547,8 @@ export default function RekapExcelTab({
               rawPelimpahan = parseYmd ? parseYmd(item.bankMatchDate) : item.bankMatchDate.split(' ')[0];
             } else if (item.isSusulan && typeData.susulanMeta?.[inputKey]?.signatureDate) {
               rawPelimpahan = typeData.susulanMeta[inputKey].signatureDate;
+            } else if (item.isSusulan && item.validDate && docDateStr && item.validDate > docDateStr) {
+              rawPelimpahan = item.validDate;
             } else {
               rawPelimpahan = docSigDate;
             }
@@ -562,7 +579,7 @@ export default function RekapExcelTab({
                   slot.docTypeKey = docTypeKey;
                   slot.docDateStr = docDateStr;
                 }
-                slot.susulanList.push({
+                pushOrMergeSusulan(slot, {
                   keys: [inputKey],
                   val,
                   validDate: placement.originDate || item.validDate || transDate,
@@ -609,7 +626,9 @@ export default function RekapExcelTab({
           const isSus = key.includes('_susulan_');
           const susMatch = key.match(/_susulan_(\d{4}-\d{2}-\d{2})/);
           const susMeta = isSus ? (typeData.susulanMeta?.[key] || {}) : {};
-          const rawPelimpahanFallback = isSus ? (susMeta.signatureDate || docSigDate) : docSigDate;
+          const rawPelimpahanFallback = isSus
+            ? (susMeta.signatureDate || (susMatch && susMatch[1] > docDateStr ? susMatch[1] : docSigDate))
+            : docSigDate;
 
           const placement = resolveRekonSusulanPlacement({
             isSusulan: isSus,
@@ -629,7 +648,7 @@ export default function RekapExcelTab({
                 slot.docTypeKey = docTypeKey;
                 slot.docDateStr = docDateStr;
               }
-              slot.susulanList.push({
+              pushOrMergeSusulan(slot, {
                 keys: [key],
                 val,
                 validDate: placement.originDate || (susMatch ? susMatch[1] : transDate),

@@ -122,7 +122,24 @@ export const resolveRekonSusulanPlacement = ({
     };
   }
 
-  // Logic standar (bulan asal belum tutup buku, atau susulan dalam bulan yang sama)
+  // Kasus C: Transaksi susulan masih berada dalam BULAN YANG SAMA (mis. input di 20 Desember 2026
+  // dengan tanggal susulan/uang masuk 30 Desember 2026, atau sebaliknya).
+  // Susulan tetap dicatat pada tanggal transaksi asal (tanggal lebih awal / tanggal input transaksi)
+  // di bulan yang sama, bukan berpindah ke tanggal uang masuk.
+  if (originMonth && docMonth && originMonth === docMonth) {
+    const sameMonthTransDate =
+      cleanDocDate && cleanValidDate
+        ? (cleanDocDate <= cleanValidDate ? cleanDocDate : cleanValidDate)
+        : (cleanDocDate || cleanValidDate);
+    return {
+      targetDate: cleanItemDate || sameMonthTransDate,
+      isClosedOriginSusulan: false,
+      originDate: sameMonthTransDate,
+      closedOriginKeterangan: ''
+    };
+  }
+
+  // Logic standar (bulan asal belum tutup buku lintas bulan)
   return {
     targetDate: cleanItemDate || cleanValidDate || cleanDocDate,
     isClosedOriginSusulan: false,
