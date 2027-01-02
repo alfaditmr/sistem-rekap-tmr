@@ -1695,27 +1695,27 @@ export default function RekapExcelTab({
         <div
           className={`bg-gradient-to-r ${
             activeReportObj.category?.color || 'from-blue-600 to-blue-800'
-          } p-5 text-white flex flex-col md:flex-row items-center justify-between gap-4 transition-all`}
+          } p-5 text-white flex flex-col xl:flex-row xl:items-center justify-between gap-4 transition-all`}
         >
-          <div className="text-left w-full md:w-auto">
+          <div className="text-left min-w-0 flex-1">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-white text-[10px] font-bold uppercase tracking-wider mb-1">
               <span>{activeReportObj.category?.name || 'Laporan TMR'}</span>
               <span>•</span>
               <span className="font-mono">{activeReportObj.formatCode || 'Excel Template'}</span>
             </div>
-            <h2 className="text-2xl font-black drop-shadow-xs flex items-center gap-2">
-              <FileSpreadsheet size={26} /> {activeReportObj.name}
+            <h2 className="text-xl sm:text-2xl font-black drop-shadow-xs flex items-center gap-2 leading-tight">
+              <FileSpreadsheet size={24} className="shrink-0" /> <span className="truncate">{activeReportObj.name}</span>
             </h2>
             <p className="text-white/80 text-xs mt-0.5 max-w-xl">
               {activeReportObj.subtitle} • Data otomatis teragregasi dari input STSU harian.
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-2.5 items-center w-full md:w-auto">
+          <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto xl:justify-end">
             {/* Filter Bulan */}
-            <div className="bg-white/15 backdrop-blur-md p-1 rounded-xl flex items-center gap-2 border border-white/20 w-full sm:w-auto justify-between">
+            <div className="bg-white/15 backdrop-blur-md p-1 rounded-xl flex items-center gap-1.5 border border-white/20 shrink-0">
               <div className="flex items-center gap-1.5 pl-2 text-white/90">
-                <Calendar size={16} />
+                <Calendar size={15} />
                 <span className="text-xs font-semibold">Bulan:</span>
               </div>
               <input
@@ -1731,10 +1731,10 @@ export default function RekapExcelTab({
               <button
                 type="button"
                 onClick={() => setShowPelimpahanModal(true)}
-                className="bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 active:scale-98 text-white px-3.5 py-2 rounded-xl font-bold shadow-md transition-all flex items-center justify-center gap-2 text-xs w-full sm:w-auto shrink-0 border border-emerald-400"
+                className="bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 active:scale-98 text-white px-3 py-2 rounded-xl font-bold shadow-md transition-all flex items-center justify-center gap-1.5 text-xs shrink-0 whitespace-nowrap border border-emerald-400"
                 title="Buka Fitur Pelimpahan ke Pihak Bank (Rekon 1 & 2)"
               >
-                <Send size={15} /> 📤 Rekon Pelimpahan Bank
+                <Send size={14} /> 📤 Rekon Pelimpahan Bank
               </button>
             )}
 
@@ -1744,19 +1744,19 @@ export default function RekapExcelTab({
                 type="button"
                 onClick={handleDownloadRekonPdf}
                 disabled={isExportingRekonPdf}
-                className="bg-rose-500 hover:bg-rose-600 disabled:opacity-60 active:scale-98 text-white px-4 py-2 rounded-xl font-bold shadow-md transition-all flex items-center justify-center gap-2 text-xs w-full sm:w-auto shrink-0 border border-rose-400"
+                className="bg-rose-500 hover:bg-rose-600 disabled:opacity-60 active:scale-98 text-white px-3.5 py-2 rounded-xl font-bold shadow-md transition-all flex items-center justify-center gap-1.5 text-xs shrink-0 whitespace-nowrap border border-rose-400"
                 title="Unduh laporan rekonsiliasi dalam format PDF siap cetak"
               >
-                <FileText size={16} /> {isExportingRekonPdf ? 'Membuat PDF...' : 'Download PDF (.pdf)'}
+                <FileText size={15} /> {isExportingRekonPdf ? 'Membuat PDF...' : 'Download PDF (.pdf)'}
               </button>
             )}
 
             {/* Tombol Download Excel */}
             <button
               onClick={handleUniversalDownload}
-              className="bg-emerald-500 hover:bg-emerald-600 active:scale-98 text-white px-4 py-2 rounded-xl font-bold shadow-md transition-all flex items-center justify-center gap-2 text-xs w-full sm:w-auto shrink-0 border border-emerald-400"
+              className="bg-emerald-500 hover:bg-emerald-600 active:scale-98 text-white px-3.5 py-2 rounded-xl font-bold shadow-md transition-all flex items-center justify-center gap-1.5 text-xs shrink-0 whitespace-nowrap border border-emerald-400"
             >
-              <Download size={16} /> Download Excel (.xls)
+              <Download size={15} /> Download Excel (.xls)
             </button>
           </div>
         </div>
