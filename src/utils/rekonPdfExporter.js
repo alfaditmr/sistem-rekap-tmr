@@ -3,9 +3,10 @@
  *  1. Rekonsiliasi Per Channel / Jenis (Old Gate, New Gate, TVM, Ticket Online, E-Car, Foto Satwa, dll.) — A4 Portrait (1 halaman)
  *  2. Rekonsiliasi Rekap Semua Channel — A4 Landscape (1 halaman)
  *
- * Menggunakan stage in-flow di (0, 0), border-collapse:separate (border-spacing:0) + tanpa rowspan
- * agar html2canvas selalu menggambar seluruh garis tepi kanan/kiri/atas/bawah secara utuh 1px,
- * rendering PNG tajam (scale 2.5), kontras hitam pekat (#000000), dan pas dalam 1 halaman A4.
+ * Menggunakan lebar kanvas aman 690px (A4 Portrait) / 1000px (A4 Landscape),
+ * border-collapse:separate (border-spacing:0), tanpa rowspan, rendering PNG tajam (scale 2.5),
+ * kontras hitam pekat (#000000), serta penyesuaian tinggi otomatis agar pas 1 halaman A4
+ * dengan seluruh 4 garis tepi tabel tertutup sempurna.
  */
 import { formatRp, formatTanggalTtd, safeString } from './formatters';
 
@@ -50,11 +51,13 @@ const formatKeteranganUntukUraianSusulan = (rawKet = '', isSusulanRow = false) =
 
 const renderSignatureBlockHtml = (signatureDateStr, signatures = {}, { compact = false } = {}) => `
   <div class="rekon-pdf-sig" style="margin-top:${compact ? '8px' : '12px'};display:flex;justify-content:flex-end;page-break-inside:avoid;break-inside:avoid;">
-    <div style="width:265px;text-align:center;font-size:${compact ? '9.5px' : '10.5px'};line-height:1.35;color:#000000;">
+    <div style="width:250px;text-align:center;font-size:${compact ? '9px' : '10px'};line-height:1.35;color:#000000;">
       <div>Jakarta, ${escHtml(formatTanggalTtd(signatureDateStr))}</div>
       <div style="font-weight:700;margin-top:2px;">${escHtml(safeString(signatures.leftRole || 'Kepala Seksi Pelayanan dan Informasi'))}</div>
-      <div style="height:${compact ? '34px' : '44px'};"></div>
-      <div style="font-weight:700;text-decoration:underline;">${escHtml(safeString(signatures.leftName || ''))}</div>
+      <div class="rekon-pdf-sig-gap" style="height:${compact ? '32px' : '42px'};"></div>
+      <div>
+        <span style="font-weight:700;display:inline-block;border-bottom:1px solid #000000;padding-bottom:1px;margin-bottom:2px;">${escHtml(safeString(signatures.leftName || ''))}</span>
+      </div>
       <div>NIP. ${escHtml(safeString(signatures.leftNip || ''))}</div>
     </div>
   </div>
@@ -64,9 +67,9 @@ const runHtmlToPdf = async ({
   html,
   filename,
   orientation = 'portrait',
-  captureWidthPx = 730,
-  marginV = 6,
-  marginH = 7
+  captureWidthPx = 690,
+  marginV = 7,
+  marginH = 8
 }) => {
   if (typeof document === 'undefined') return;
   const isPortrait = orientation === 'portrait';
@@ -74,7 +77,7 @@ const runHtmlToPdf = async ({
   const pageHeightMm = isPortrait ? 297 : 210;
   const innerWidthMm = pageWidthMm - marginH * 2;
   const innerHeightMm = pageHeightMm - marginV * 2;
-  const maxSinglePagePx = Math.floor((innerHeightMm / innerWidthMm) * captureWidthPx) - 4;
+  const maxSinglePagePx = Math.floor((innerHeightMm / innerWidthMm) * captureWidthPx) - 10;
 
   if (typeof window !== 'undefined' && typeof window.html2pdf === 'function') {
     const prevScrollX = window.scrollX || window.pageXOffset || 0;
@@ -105,35 +108,36 @@ const runHtmlToPdf = async ({
       );
 
       const targetEl = stage.firstElementChild || stage;
+      const tableEl = targetEl.querySelector('table');
 
-      // Pastikan seluruh tabel + tanda tangan pas di 1 halaman A4 bila melebihi tinggi 1 halaman
+      // Sesuaikan tinggi tabel & blok TTD bertahap tanpa mengubah lebar kanvas (captureWidthPx tetap terkunci)
+      // agar selalu muat 1 halaman A4 dan garis tepi kanan tabel tidak pernah terpotong.
       let rect = targetEl.getBoundingClientRect();
       let targetH = Math.ceil(rect.height || targetEl.scrollHeight || 800);
-      if (targetH > maxSinglePagePx) {
+      let step = 0;
+      while (targetH > maxSinglePagePx && step < 4 && tableEl) {
+        step++;
         const ratio = maxSinglePagePx / targetH;
-        const tableEl = targetEl.querySelector('table');
-        if (tableEl) {
-          const curFont = parseFloat(window.getComputedStyle(tableEl).fontSize) || 10;
-          const nextFont = Math.max(7.2, Number((curFont * Math.min(0.98, ratio + 0.03)).toFixed(2)));
-          tableEl.style.fontSize = `${nextFont}px`;
-          tableEl.style.lineHeight = '1.15';
-          tableEl.querySelectorAll('td, th').forEach((cell) => {
-            cell.style.paddingTop = '1.5px';
-            cell.style.paddingBottom = '1.5px';
-          });
+        const curFont = parseFloat(window.getComputedStyle(tableEl).fontSize) || 10;
+        const nextFont = Math.max(7.0, Number((curFont * Math.min(0.95, ratio)).toFixed(2)));
+        const nextPad = Math.max(1.0, Number((2.2 - step * 0.35).toFixed(2)));
+        tableEl.style.fontSize = `${nextFont}px`;
+        tableEl.style.lineHeight = '1.14';
+        tableEl.querySelectorAll('td, th').forEach((cell) => {
+          cell.style.paddingTop = `${nextPad}px`;
+          cell.style.paddingBottom = `${nextPad}px`;
+        });
+        const sigGap = targetEl.querySelector('.rekon-pdf-sig-gap');
+        if (sigGap && step >= 2) {
+          sigGap.style.height = '28px';
         }
-        await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 40)));
+        await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 35)));
         rect = targetEl.getBoundingClientRect();
         targetH = Math.ceil(rect.height || targetEl.scrollHeight || 800);
       }
 
-      // Tambahkan sedikit buffer lebar capture agar garis border kanan tidak pernah terpotong
-      let finalW = Math.ceil(rect.width || captureWidthPx) + 4;
-      let finalH = targetH;
-      if (finalH > maxSinglePagePx) {
-        const neededWidth = Math.ceil((finalH * innerWidthMm) / innerHeightMm) + 6;
-        finalW = Math.max(finalW, neededWidth);
-      }
+      const finalW = captureWidthPx;
+      const finalH = targetH;
 
       await window
         .html2pdf()
@@ -221,8 +225,8 @@ export const exportRekonChannelPdf = async ({
   const filename = `${sanitizeFilename(`REKON ${titleCat} - ${monthName} ${year}`)}.pdf`;
 
   const rowCount = rows.length;
-  const bodyFontPx = rowCount <= 34 ? 10.5 : rowCount <= 39 ? 10 : 9.2;
-  const cellPadV = rowCount <= 34 ? 3 : rowCount <= 39 ? 2.2 : 1.7;
+  const bodyFontPx = rowCount <= 34 ? 10.0 : rowCount <= 39 ? 9.5 : 8.8;
+  const cellPadV = rowCount <= 34 ? 2.6 : rowCount <= 39 ? 2.0 : 1.5;
 
   const colgroupHtml = isChannelTarget
     ? `
@@ -279,32 +283,32 @@ export const exportRekonChannelPdf = async ({
     .join('');
 
   const html = `
-    <div style="width:730px;background:#ffffff;color:#000000;font-family:Arial,Helvetica,sans-serif;padding:4px 10px 4px 6px;box-sizing:border-box;">
+    <div style="width:690px;background:#ffffff;color:#000000;font-family:Arial,Helvetica,sans-serif;padding:4px 8px;box-sizing:border-box;">
       <div style="margin-bottom:7px;line-height:1.3;">
-        <div style="font-size:13.5px;font-weight:800;letter-spacing:0.2px;color:#000000;">REKONSILIASI PENDAPATAN ${escHtml(titleCat)}</div>
-        <div style="font-size:10.5px;font-weight:700;color:#000000;">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN</div>
-        <div style="font-size:10.5px;font-weight:700;color:#000000;">DINAS PERTAMANAN DAN HUTAN KOTA PROVINSI DKI JAKARTA</div>
-        <div style="font-size:11px;font-weight:700;margin-top:2px;color:#000000;">BULAN ${escHtml(monthName)} ${escHtml(year)}</div>
+        <div style="font-size:13px;font-weight:800;letter-spacing:0.2px;color:#000000;">REKONSILIASI PENDAPATAN ${escHtml(titleCat)}</div>
+        <div style="font-size:10px;font-weight:700;color:#000000;">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN</div>
+        <div style="font-size:10px;font-weight:700;color:#000000;">DINAS PERTAMANAN DAN HUTAN KOTA PROVINSI DKI JAKARTA</div>
+        <div style="font-size:10.5px;font-weight:700;margin-top:2px;color:#000000;">BULAN ${escHtml(monthName)} ${escHtml(year)}</div>
       </div>
 
       <table style="width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;border-top:1px solid #1e293b;border-left:1px solid #1e293b;font-size:${bodyFontPx}px;line-height:1.2;color:#000000;box-sizing:border-box;">
         ${colgroupHtml}
         <thead>
-          <tr style="background:#dbe4ee;font-weight:700;color:#000000;font-size:10px;">
+          <tr style="background:#dbe4ee;font-weight:700;color:#000000;font-size:9.5px;">
             <th style="${CELL_BORDER_NO_BOTTOM}padding:5px 2px 1px 2px;text-align:center;vertical-align:bottom;">No</th>
             <th colspan="2" style="${CELL_BORDER}padding:4px 3px;text-align:center;vertical-align:middle;">Transaksi</th>
             <th style="${CELL_BORDER_NO_BOTTOM}padding:5px 2px 1px 2px;text-align:center;vertical-align:bottom;">Uraian</th>
             <th colspan="${isChannelTarget ? 3 : 2}" style="${CELL_BORDER}padding:4px 3px;text-align:center;vertical-align:middle;">Pelimpahan</th>
             <th style="${CELL_BORDER_NO_BOTTOM}padding:5px 4px 1px 4px;text-align:center;vertical-align:bottom;">Keterangan</th>
           </tr>
-          <tr style="background:#f1f5f9;font-weight:700;color:#000000;font-size:9.8px;">
+          <tr style="background:#f1f5f9;font-weight:700;color:#000000;font-size:9.2px;">
             <th style="${CELL_BORDER}background:#dbe4ee;padding:1px 2px 4px 2px;">&nbsp;</th>
             <th style="${CELL_BORDER}padding:4px 2px;text-align:center;vertical-align:middle;">Hari</th>
             <th style="${CELL_BORDER}padding:4px 2px;text-align:center;vertical-align:middle;">Tanggal</th>
             <th style="${CELL_BORDER}background:#dbe4ee;padding:1px 2px 4px 2px;">&nbsp;</th>
             ${
               isChannelTarget
-                ? `<th style="${CELL_BORDER}padding:3px 2px;text-align:center;vertical-align:middle;background:#e0e7ff;color:#1e1b4b;font-size:9.2px;">Jumlah<br/>Transaksi (Trx)</th>`
+                ? `<th style="${CELL_BORDER}padding:3px 2px;text-align:center;vertical-align:middle;background:#e0e7ff;color:#1e1b4b;font-size:8.8px;">Jumlah<br/>Transaksi (Trx)</th>`
                 : ''
             }
             <th style="${CELL_BORDER}padding:4px 3px;text-align:center;vertical-align:middle;">Nominal ( RP )</th>
@@ -315,16 +319,16 @@ export const exportRekonChannelPdf = async ({
         <tbody>
           ${bodyRowsHtml}
           <tr style="background:#dbeafe;font-weight:800;page-break-inside:avoid;break-inside:avoid;">
-            <td colspan="4" style="${CELL_BORDER}padding:4.5px 6px;text-align:right;vertical-align:middle;color:#000000;">TOTAL</td>
+            <td colspan="4" style="${CELL_BORDER}padding:4px 6px;text-align:right;vertical-align:middle;color:#000000;">TOTAL</td>
             ${
               isChannelTarget
-                ? `<td style="${CELL_BORDER}padding:4.5px 5px;text-align:right;vertical-align:middle;color:#1e1b4b;background:#c7d2fe;">${
+                ? `<td style="${CELL_BORDER}padding:4px 5px;text-align:right;vertical-align:middle;color:#1e1b4b;background:#c7d2fe;">${
                     grandTotalTrx > 0 ? `${escHtml(grandTotalTrx.toLocaleString('id-ID'))} Trx` : '-'
                   }</td>`
                 : ''
             }
-            <td style="${CELL_BORDER}padding:4.5px 5px;text-align:right;vertical-align:middle;color:#000000;white-space:nowrap;">${escHtml(formatRp(grandTotal))}</td>
-            <td colspan="2" style="${CELL_BORDER}padding:4.5px 4px;"></td>
+            <td style="${CELL_BORDER}padding:4px 5px;text-align:right;vertical-align:middle;color:#000000;white-space:nowrap;">${escHtml(formatRp(grandTotal))}</td>
+            <td colspan="2" style="${CELL_BORDER}padding:4px 4px;"></td>
           </tr>
         </tbody>
       </table>
@@ -337,9 +341,9 @@ export const exportRekonChannelPdf = async ({
     html,
     filename,
     orientation: 'portrait',
-    captureWidthPx: 730,
-    marginV: 6,
-    marginH: 7
+    captureWidthPx: 690,
+    marginV: 7,
+    marginH: 8
   });
 };
 
@@ -358,8 +362,8 @@ export const exportRekonSemuaChannelPdf = async ({
   const filename = `${sanitizeFilename(`REKON REKAP SEMUA CHANNEL - ${monthName} ${year}`)}.pdf`;
 
   const rowCount = rows.length;
-  const bodyFontPx = rowCount <= 33 ? 9.2 : rowCount <= 38 ? 8.6 : 8.0;
-  const cellPadV = rowCount <= 33 ? 2.2 : rowCount <= 38 ? 1.8 : 1.4;
+  const bodyFontPx = rowCount <= 33 ? 9.0 : rowCount <= 38 ? 8.4 : 7.8;
+  const cellPadV = rowCount <= 33 ? 2.0 : rowCount <= 38 ? 1.6 : 1.3;
 
   const fmtTrx = (v) => (Number(v) > 0 ? Number(v).toLocaleString('id-ID') : '-');
   const fmtNom = (v) => (Number(v) > 0 ? formatRp(Number(v)) : '-');
@@ -389,11 +393,11 @@ export const exportRekonSemuaChannelPdf = async ({
     .join('');
 
   const html = `
-    <div style="width:1060px;background:#ffffff;color:#000000;font-family:Arial,Helvetica,sans-serif;padding:4px 10px 4px 6px;box-sizing:border-box;">
+    <div style="width:1000px;background:#ffffff;color:#000000;font-family:Arial,Helvetica,sans-serif;padding:4px 8px;box-sizing:border-box;">
       <div style="margin-bottom:6px;line-height:1.28;">
-        <div style="font-size:13px;font-weight:800;letter-spacing:0.2px;color:#000000;">REKONSILIASI PENDAPATAN REKAP SEMUA CHANNEL</div>
-        <div style="font-size:10px;font-weight:700;color:#000000;">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN — DINAS PERTAMANAN DAN HUTAN KOTA PROVINSI DKI JAKARTA</div>
-        <div style="font-size:10.5px;font-weight:700;margin-top:1px;color:#000000;">BULAN ${escHtml(monthName)} ${escHtml(year)}</div>
+        <div style="font-size:12.5px;font-weight:800;letter-spacing:0.2px;color:#000000;">REKONSILIASI PENDAPATAN REKAP SEMUA CHANNEL</div>
+        <div style="font-size:9.5px;font-weight:700;color:#000000;">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN — DINAS PERTAMANAN DAN HUTAN KOTA PROVINSI DKI JAKARTA</div>
+        <div style="font-size:10px;font-weight:700;margin-top:1px;color:#000000;">BULAN ${escHtml(monthName)} ${escHtml(year)}</div>
       </div>
 
       <table style="width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;border-top:1px solid #1e293b;border-left:1px solid #1e293b;font-size:${bodyFontPx}px;line-height:1.18;color:#000000;box-sizing:border-box;">
@@ -414,7 +418,7 @@ export const exportRekonSemuaChannelPdf = async ({
           <col style="width:20.0%;" />
         </colgroup>
         <thead>
-          <tr style="font-weight:700;color:#000000;font-size:9px;">
+          <tr style="font-weight:700;color:#000000;font-size:8.6px;">
             <th style="${CELL_BORDER_NO_BOTTOM}padding:4px 2px 1px 2px;text-align:center;vertical-align:bottom;background:#dbe4ee;">No</th>
             <th colspan="2" style="${CELL_BORDER}padding:3.5px 2px;text-align:center;vertical-align:middle;background:#dbe4ee;">Transaksi</th>
             <th colspan="2" style="${CELL_BORDER}padding:3.5px 2px;text-align:center;vertical-align:middle;background:#f3e8ff;color:#3b0764;">Old Gate (IWM)</th>
@@ -424,7 +428,7 @@ export const exportRekonSemuaChannelPdf = async ({
             <th colspan="2" style="${CELL_BORDER}padding:3.5px 2px;text-align:center;vertical-align:middle;background:#d1fae5;color:#064e3b;">Total Semua Channel</th>
             <th style="${CELL_BORDER_NO_BOTTOM}padding:4px 4px 1px 4px;text-align:center;vertical-align:bottom;background:#dbe4ee;">Keterangan</th>
           </tr>
-          <tr style="font-weight:700;color:#000000;font-size:8.6px;">
+          <tr style="font-weight:700;color:#000000;font-size:8.2px;">
             <th style="${CELL_BORDER}background:#dbe4ee;padding:1px 2px 3.5px 2px;">&nbsp;</th>
             <th style="${CELL_BORDER}padding:3px 2px;text-align:center;vertical-align:middle;background:#f1f5f9;">Hari</th>
             <th style="${CELL_BORDER}padding:3px 2px;text-align:center;vertical-align:middle;background:#f1f5f9;">Tanggal</th>
@@ -468,8 +472,8 @@ export const exportRekonSemuaChannelPdf = async ({
     html,
     filename,
     orientation: 'landscape',
-    captureWidthPx: 1060,
+    captureWidthPx: 1000,
     marginV: 6,
-    marginH: 6
+    marginH: 7
   });
 };
