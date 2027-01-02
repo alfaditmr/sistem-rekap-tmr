@@ -290,7 +290,6 @@ export const exportRekonSemuaChannelPdf = async ({
           <td style="border:1px solid #64748b;padding:2.5px 4px;text-align:right;background:#ecfeff;white-space:nowrap;">${escHtml(fmtNom(r.onlineNominal))}</td>
           <td style="border:1px solid #64748b;padding:2.5px 3px;text-align:right;font-weight:700;background:#ecfdf5;">${escHtml(fmtTrx(r.totalTrx))}</td>
           <td style="border:1px solid #64748b;padding:2.5px 4px;text-align:right;font-weight:700;background:#ecfdf5;white-space:nowrap;">${escHtml(fmtNom(r.totalNominal))}</td>
-          <td style="border:1px solid #64748b;padding:2.5px 3px;text-align:center;white-space:nowrap;">${escHtml(safeString(r.pelimpahan))}</td>
           <td style="border:1px solid #64748b;padding:2.5px 4px;text-align:left;font-style:italic;color:#334155;">${escHtml(safeString(r.keterangan))}</td>
         </tr>
       `;
@@ -316,8 +315,7 @@ export const exportRekonSemuaChannelPdf = async ({
             <th colspan="2" style="border:1px solid #475569;padding:3px 3px;text-align:center;background:#e0e7ff;color:#312e81;">Vending TVM (3A)</th>
             <th colspan="2" style="border:1px solid #475569;padding:3px 3px;text-align:center;background:#cffafe;color:#164e63;">Ticket Online (3A)</th>
             <th colspan="2" style="border:1px solid #475569;padding:3px 3px;text-align:center;background:#d1fae5;color:#064e3b;">Total Semua Channel</th>
-            <th rowspan="2" style="border:1px solid #475569;padding:3px 3px;text-align:center;background:#e2e8f0;width:58px;">Tgl Pelimpahan</th>
-            <th rowspan="2" style="border:1px solid #475569;padding:3px 4px;text-align:center;background:#e2e8f0;min-width:95px;">Keterangan</th>
+            <th rowspan="2" style="border:1px solid #475569;padding:3px 4px;text-align:center;background:#e2e8f0;min-width:110px;">Keterangan</th>
           </tr>
           <tr style="font-weight:700;">
             <th style="border:1px solid #475569;padding:3px 3px;text-align:center;background:#f1f5f9;">Hari</th>
@@ -348,7 +346,7 @@ export const exportRekonSemuaChannelPdf = async ({
             <td style="border:1px solid #475569;padding:4px 4px;text-align:right;white-space:nowrap;">${escHtml(fmtNom(totals.onlineNominal))}</td>
             <td style="border:1px solid #475569;padding:4px 3px;text-align:right;">${escHtml(fmtTrx(totals.totalTrx))}</td>
             <td style="border:1px solid #475569;padding:4px 4px;text-align:right;white-space:nowrap;">${escHtml(formatRp(totals.grandTotalNominal || 0))}</td>
-            <td colspan="2" style="border:1px solid #475569;padding:4px 4px;"></td>
+            <td style="border:1px solid #475569;padding:4px 4px;"></td>
           </tr>
         </tbody>
       </table>

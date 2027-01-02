@@ -1205,11 +1205,11 @@ export default function RekapExcelTab({
     <body>
     <table>`;
 
-    html += `<tr><th colspan="15" class="header-title">REKONSILIASI PENDAPATAN REKAP SEMUA CHANNEL</th></tr>`;
-    html += `<tr><th colspan="15" class="header-sub">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN</th></tr>`;
-    html += `<tr><th colspan="15" class="header-sub">DINAS PERTAMANAN DAN HUTAN KOTA PROVINSI DKI JAKARTA</th></tr>`;
-    html += `<tr><th colspan="15" class="header-sub">BULAN ${monthName} ${year}</th></tr>`;
-    html += `<tr><th colspan="15" style="border:none;"></th></tr>`;
+    html += `<tr><th colspan="14" class="header-title">REKONSILIASI PENDAPATAN REKAP SEMUA CHANNEL</th></tr>`;
+    html += `<tr><th colspan="14" class="header-sub">UNIT PENGELOLA TAMAN MARGASATWA RAGUNAN</th></tr>`;
+    html += `<tr><th colspan="14" class="header-sub">DINAS PERTAMANAN DAN HUTAN KOTA PROVINSI DKI JAKARTA</th></tr>`;
+    html += `<tr><th colspan="14" class="header-sub">BULAN ${monthName} ${year}</th></tr>`;
+    html += `<tr><th colspan="14" style="border:none;"></th></tr>`;
 
     html += `<tr>
         <th rowspan="2" class="table-header">No</th>
@@ -1219,7 +1219,6 @@ export default function RekapExcelTab({
         <th colspan="2" class="table-header-indigo">Vending TVM (3A)</th>
         <th colspan="2" class="table-header-cyan">Ticket Online (3A)</th>
         <th colspan="2" class="table-header-green">Total Semua Channel</th>
-        <th rowspan="2" class="table-header">Tgl Pelimpahan</th>
         <th rowspan="2" class="table-header">Keterangan</th>
     </tr>`;
     html += `<tr>
@@ -1252,7 +1251,6 @@ export default function RekapExcelTab({
           <td class="num">${r.onlineNominal > 0 ? formatRp(r.onlineNominal) : '-'}</td>
           <td class="num" style="font-weight:bold;">${r.totalTrx > 0 ? r.totalTrx.toLocaleString('id-ID') : '-'}</td>
           <td class="num" style="font-weight:bold;">${r.totalNominal > 0 ? formatRp(r.totalNominal) : '-'}</td>
-          <td style="text-align:center;">${safeString(r.pelimpahan)}</td>
           <td>${safeString(r.keterangan)}</td>
       </tr>`;
     });
@@ -1269,25 +1267,25 @@ export default function RekapExcelTab({
         <td class="num">${totals.onlineNominal > 0 ? formatRp(totals.onlineNominal) : '-'}</td>
         <td class="num">${totals.totalTrx > 0 ? totals.totalTrx.toLocaleString('id-ID') : '-'}</td>
         <td class="num">${formatRp(totals.grandTotalNominal || 0)}</td>
-        <td colspan="2"></td>
+        <td></td>
     </tr>`;
 
-    html += `<tr><td colspan="15" style="border:none; height: 20px;"></td></tr>`;
+    html += `<tr><td colspan="14" style="border:none; height: 20px;"></td></tr>`;
     html += `<tr>
-        <td colspan="10" style="border:none;"></td>
+        <td colspan="9" style="border:none;"></td>
         <td colspan="5" style="text-align:center; border:none; font-size: 11px;">Jakarta, ${formatTanggalTtd(signatureDateStr)}</td>
     </tr>`;
     html += `<tr>
-        <td colspan="10" style="border:none;"></td>
+        <td colspan="9" style="border:none;"></td>
         <td colspan="5" style="text-align:center; border:none; font-weight:bold; font-size: 11px;">${safeString(effectiveSignatures.leftRole)}</td>
     </tr>`;
-    html += `<tr><td colspan="15" style="border:none; height: 60px;"></td></tr>`;
+    html += `<tr><td colspan="14" style="border:none; height: 60px;"></td></tr>`;
     html += `<tr>
-        <td colspan="10" style="border:none;"></td>
+        <td colspan="9" style="border:none;"></td>
         <td colspan="5" style="text-align:center; border:none; font-weight:bold; font-size: 11px; text-decoration:underline;">${safeString(effectiveSignatures.leftName)}</td>
     </tr>`;
     html += `<tr>
-        <td colspan="10" style="border:none;"></td>
+        <td colspan="9" style="border:none;"></td>
         <td colspan="5" style="text-align:center; border:none; font-size: 11px;">NIP. ${safeString(effectiveSignatures.leftNip)}</td>
     </tr>`;
 
@@ -1704,7 +1702,7 @@ export default function RekapExcelTab({
               <span className="font-mono">{activeReportObj.formatCode || 'Excel Template'}</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black drop-shadow-xs flex items-center gap-2 leading-tight">
-              <FileSpreadsheet size={24} className="shrink-0" /> <span className="truncate">{activeReportObj.name}</span>
+              <FileSpreadsheet size={24} className="shrink-0" /> <span>{activeReportObj.name}</span>
             </h2>
             <p className="text-white/80 text-xs mt-0.5 max-w-xl">
               {activeReportObj.subtitle} • Data otomatis teragregasi dari input STSU harian.
@@ -2126,9 +2124,6 @@ export default function RekapExcelTab({
                         <th colSpan={2} className="px-3 py-2 border border-gray-300 bg-emerald-100 text-center font-black text-emerald-950">
                           Total Semua Channel
                         </th>
-                        <th rowSpan={2} className="px-3 py-2 border border-gray-300 bg-gray-200 text-center font-bold text-gray-700">
-                          Tgl Pelimpahan
-                        </th>
                         <th rowSpan={2} className="px-3 py-2 border border-gray-300 bg-gray-200 text-center font-bold text-gray-700 min-w-[140px]">
                           Keterangan
                         </th>
@@ -2205,36 +2200,6 @@ export default function RekapExcelTab({
                           <td className="px-3 py-1.5 border border-gray-300 text-right font-mono font-black text-emerald-950 bg-emerald-100/50">
                             {r.totalNominal > 0 ? formatRp(r.totalNominal) : '-'}
                           </td>
-
-                          {/* Pelimpahan */}
-                          <td className="px-2 py-1 border border-gray-300 text-center font-mono align-middle">
-                            {r.totalNominal > 0 ? (
-                              <div className="flex flex-col items-center justify-center gap-0.5">
-                                <span className="hidden print:block">{r.pelimpahan}</span>
-                                <div className="print:hidden flex flex-col items-center">
-                                  <input
-                                    type="date"
-                                    value={r.rawPelimpahan}
-                                    onChange={(e) =>
-                                      handleUpdateRekonRow(r.docDateStr || r.dateStr, Boolean(r.isSusulan), r.susulanKeys || null, 'signatureDate', e.target.value, r.docTypeKey)
-                                    }
-                                    className="bg-transparent border border-transparent hover:border-gray-200 text-center outline-none cursor-pointer focus:ring-1 focus:ring-indigo-500 rounded px-1 py-0.5 text-xs text-gray-800 font-mono w-[115px] m-0"
-                                  />
-                                  <input
-                                    type="text"
-                                    value={r.rawOfficer}
-                                    onChange={(e) =>
-                                      handleUpdateRekonRow(r.docDateStr || r.dateStr, Boolean(r.isSusulan), r.susulanKeys || null, 'rekonOfficer', e.target.value, r.docTypeKey)
-                                    }
-                                    placeholder="Petugas Rekon"
-                                    className="bg-transparent border-b-2 border-yellow-400 outline-none focus:border-indigo-500 rounded-none px-1 text-[10px] font-bold text-indigo-700 text-center w-[100px] placeholder-indigo-300 m-0"
-                                  />
-                                </div>
-                              </div>
-                            ) : (
-                              '-'
-                            )}
-                          </td>
                           <td className="px-3 py-1.5 border border-gray-300 text-left text-gray-600 italic">{r.keterangan}</td>
                         </tr>
                       ))}
@@ -2274,7 +2239,7 @@ export default function RekapExcelTab({
                         <td className="px-3 py-2 border border-gray-300 text-right font-mono text-emerald-950 bg-emerald-200 font-black">
                           {formatRp(totals.grandTotalNominal || 0)}
                         </td>
-                        <td colSpan={2} className="border border-gray-300"></td>
+                        <td className="border border-gray-300"></td>
                       </tr>
                     </tbody>
                   </table>
